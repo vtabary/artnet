@@ -8,140 +8,197 @@
 
 Based on the work of [hobbyquaker](https://github.com/hobbyquaker/artnet)
 
-## Usage
+## Installation
 
-### Basic Artnet behavior
-
-The `Artnet` class is a easy way to set a DMX value and send a trigger packet
-
-connect, set channel 1 to 255, disconnect.
-
-```typescript
-import { Artnet } from "artnet";
-var options = {
-  host: "172.16.23.15",
-};
-
-var artnet = new Artnet(options);
-
-// set channel 1 to 255 and disconnect afterwards.
-await artnet.set(1, 255);
-artnet.close();
+```bash
+npm install @vtabary/artnet
 ```
 
-The set method can set multiple channels at once:
+The package is published as an ES module.
 
-Use an array to set subsequent channels...
+## Usage
+
+> Universes and channels are 0 based: the DMX channel 1 is the channel `0`, the channel 2 is the channel `1`, ...
+
+### Basic Art-Net behavior
+
+The `ArtNet` class is an easy way to set DMX values and send trigger packets.
+
+Set the DMX channel 1 to 255, then close the connection:
 
 ```typescript
-// set channel 100 to 10, channel 101 to 20 and channel 102 to 30
+import { ArtNet } from "@vtabary/artnet";
+
+const artnet = new ArtNet({
+  host: "172.16.23.15",
+});
+
+// Set the DMX channel 1 (channel 0) to 255
+await artnet.set(0, 255);
+
+await artnet.close();
+```
+
+Sending does not require to call `open()`: the sending socket is created on the first `set()` or `trigger()`.
+
+The `set` method can set multiple channels at once. Use an array to set subsequent channels:
+
+```typescript
+// Set the channels 100, 101 and 102 to 10, 20 and 30
 await artnet.set(100, [10, 20, 30]);
 ```
 
-...if you want to keep certain channels unchanged set them to null
+If you want to keep certain channels unchanged, set them to `null`:
 
 ```typescript
-// set channel 50 to 255 and channel 52 to 127
+// Set the channel 50 to 255 and the channel 52 to 127, the channel 51 is unchanged
 await artnet.set(50, [255, null, 127]);
 ```
 
-you can omit the channel, it defaults to 1
+You can omit the channel, it defaults to `0`:
 
 ```typescript
-// Set channel 1 to 255 and channel 2 to 127:
+// Set the channel 0 to 255 and the channel 1 to 127
 await artnet.set([255, 127]);
+```
+
+To use an other universe, give it before the channel:
+
+```typescript
+// Set the channel 0 of the universe 2 to 255
+await artnet.set(2, 0, 255);
 ```
 
 Additionally, you can send trigger macros to devices.
 
 ```typescript
-// Send key 3, subkey 1 to all devices.
+// Send the key 3 with the subkey 1 to all the devices
 await artnet.trigger(1, 3);
 
-// Send key 2, subkey 71 (the letter 'G') to ArtNet Devices responding to 0x6A6B.
-await artnet.trigger(27243, 71, 2);
+// Send the key 2 with the subkey 71 (the letter 'G') to the Art-Net devices responding to the OEM 0x6A6B
+await artnet.trigger(0x6a6b, 71, 2);
 ```
 
-This lib throttles the maximum send rate to ~40Hz. Unchanged data is refreshed every ~4s.
+This library throttles the maximum send rate to ~40Hz per universe. Unchanged data is refreshed every ~4s.
+
+#### Receiving messages
+
+Call `open()` to listen to the Art-Net messages on the network. Once opened, the `ArtNet` instance also replies to the `POLL` messages with a `POLL_REPLY` for each IPv4 interface.
+
+```typescript
+import { ArtNet } from "@vtabary/artnet";
+
+const artnet = new ArtNet({});
+
+// Every DMX message received
+artnet.events.on("dmx", (message) => {
+  console.log(message.universe, message.data);
+});
+
+// Every message received, parsed, with the raw packet
+artnet.events.on("message", (message, packet) => {
+  console.log(message.type, packet);
+});
+
+await artnet.open();
+```
 
 #### Options
 
-- host (Default `"255.255.255.255"`)
-- port (Default `6454`)
-- refresh (millisecond interval for sending unchanged data to the Art-Net node. Default `4000`)
-- iface (optional string IP address - bind udp socket to specific network interface)
-- sendAll (sends always the full DMX universe instead of only changed values. Default `false`)
+- `host`: the destination address (Default `"255.255.255.255"`)
+- `port`: the destination and listening port (Default `6454`)
+- `refresh`: millisecond interval for sending unchanged data to the Art-Net node (Default `4000`)
+- `iface`: optional IP address to bind the UDP sockets to a specific network interface
+- `sendAll`: always sends the full DMX universe instead of only the changed values (Default `false`)
+- `nodeName`: the long name of the node in the poll replies, 63 characters maximum (Default `"Art Net device"`)
+- `shortNodeName`: the short name of the node in the poll replies, 17 characters maximum (Default `"ArtNet device"`)
+- `deviceStyle`: the style of the device in the poll replies, one of `DEVICE_STYLE` (Default `DEVICE_STYLE.NODE`)
 
 #### Methods
 
-> Universes and channels are 0 based. Channel 1 should be sent as value 0, Channel 2 as value 1, ...
-
 ##### **set(** [ [ _uint15_ **universe** , ] _uint9_ **channel** , ] _uint8_ **value** **)**
 
-##### **set(** [ [ _uint15_ **universe** , ] _uint9_ **channel** , ] _array[uint8]_ **values** **)**
+##### **set(** [ [ _uint15_ **universe** , ] _uint9_ **channel** , ] _array[uint8 | null]_ **values** **)**
 
 Every parameter except the value(s) is optional. If you supply a universe you need to supply the channel also.
 Defaults: universe = 0, channel = 0
 
-If error and response are null data remained unchanged and therefore nothing has been sent.
+Nothing is sent when no value changed. The channels out of the universe (above 511) are ignored.
 
-##### **trigger(** [ [ _uint15_ **oem** , ] _uint9_ **subkey** , ] _uint8_ **key** **)**
+Returns a promise resolved with `true`.
 
-Sends an ArtNet ArtTrigger packet. ArtTriggers are typically device specific and perform functions like starting and stopping shows.
+##### **setFullUniverse(** _uint15_ **universe** , _array[uint8 | null]_ **values** **)**
+
+Sets the values of a universe starting from the channel 0.
+
+##### **trigger(** [ [ _uint16_ **oem** , ] _uint8_ **subkey** , ] _uint8_ **key** **)**
+
+Sends an Art-Net ArtTrigger packet. ArtTriggers are typically device specific and perform functions like starting and stopping shows.
 
 Every parameter except the `key` is optional. If you supply an `oem`, you need to supply a `subkey` also.
 
 Defaults:
 
 - `oem` = `0xFFFF`
-- `subkey` = `null`
+- `subkey` = `0`
 
 `trigger`s are NEVER throttled, as they are time sensitive. They are always sent immediately upon processing.
 
+##### **open( )**
+
+Listens to the Art-Net messages and replies to the polls. Returns a promise.
+
 ##### **close( )**
 
-Closes the connection and stops the send interval.
+Closes the connections and stops the refresh intervals. Returns a promise.
 
 ##### **setHost(** _string_ **host** **)**
 
-Change the Art-Net hostname/address after initialization
+Changes the Art-Net hostname/address after initialization.
 
 ##### **setPort(** _number_ **port** **)**
 
-Change the Art-Net port after initialization.
-Does not work when using the broadcast address `255.255.255.255`.
+Changes the Art-Net port after initialization.
+Does not work when using the broadcast address `255.255.255.255`, nor once `open()` has been called.
 
-### Artnet socket
+### Art-Net socket
 
-> A class to send low level message without any device specific behavior
+> A class to send and receive low level messages without any device specific behavior
 
 ```typescript
-import { ArtnetSocket, OPCODES } from "@vtabary/artnet";
+import { ArtNetSocket, OP_CODES, PRIORITY } from "@vtabary/artnet";
 
-const artnet = new ArtnetSocket({
-  host: "127.0.0.1", // Your ip or domain or 255.255.255.255 for broadcast
+const socket = new ArtNetSocket({
+  host: "127.0.0.1", // The destination IP or 255.255.255.255 for broadcast, "127.0.0.1" by default
   port: 6454, // 6454 by default
-  iface: "", // empty by default
+  // iface: "192.168.1.10", // Optional IP address of the network interface to use
 });
 
-artnet.open();
-
-artnet.onMessage((message, packet) => {
-  // do something with the message or the packet
-  console.log(message, packet);
+socket.events.on("message", (message, packet, rinfo) => {
+  // do something with the parsed message or the raw packet
+  console.log(message, packet, rinfo.address);
 });
 
-artnet.send({
-  type: OPCODES.DMX,
-  ...
+// Listen to the messages
+await socket.listen();
+
+// Send a message
+await socket.send({
+  type: OP_CODES.POLL,
+  flags: 0,
+  diagPriority: PRIORITY.LOW,
 });
 
-artnet.close();
+await socket.close();
 ```
+
+When the host is not a broadcast address, the messages from the other hosts are ignored. The packets that are not supported (see below) are ignored too.
 
 # Warning
 
-The only tested packets for now are `POLL`, `POLL_REPLY` (partially), `DMX` and `TRIGGER`
+Every supported packet is covered by build/parse tests, but only `POLL`, `POLL_REPLY`, `DMX` and `TRIGGER` have been tested with real devices.
+
+The `TIME_CODE` packet is currently not usable: its `type` field conflicts with the message type.
 
 # Not supported
 

@@ -238,25 +238,27 @@ export class ArtNet {
 
   /**
    * Every parameter except the value(s) is optional. If you supply a universe you need to supply the channel also. Defaults: universe = 0, channel = 0
-   * Callback is called with (error, response) params. If error and response are null data remained unchanged and therefore nothing has been sent.
+   * In an array, a `null` value keeps the matching channel unchanged.
+   * Nothing is sent when no value changed.
+   * Resolves to `false` when called without any argument, `true` otherwise.
    */
-  public async set(values: number | number[]): Promise<boolean>;
+  public async set(values: number | (number | null)[]): Promise<boolean>;
   public async set(
     channel: number,
-    values: number | number[],
+    values: number | (number | null)[],
   ): Promise<boolean>;
   public async set(
     universe: number,
     channel: number,
-    values: number | number[],
+    values: number | (number | null)[],
   ): Promise<boolean>;
   public async set(
-    arg1: number | number[],
-    ...args: (number | number[])[]
+    arg1: number | (number | null)[],
+    ...args: (number | (number | null)[])[]
   ): Promise<boolean> {
     let universe: number;
     let channel: number;
-    let value: number | number[];
+    let value: number | (number | null)[];
 
     if (arguments.length === 3) {
       universe = arguments[0];
@@ -288,7 +290,7 @@ export class ArtNet {
    */
   public async setFullUniverse(
     universe: number,
-    values: number[],
+    values: (number | null)[],
   ): Promise<void> {
     await this.setValues(universe, 0, values);
   }
@@ -299,7 +301,7 @@ export class ArtNet {
   private async setValues(
     universe: number,
     channel: number,
-    values: number[],
+    values: (number | null)[],
   ): Promise<void> {
     const universeData = this.data[universe] ?? new Array(512).fill(0);
     this.data[universe] = universeData;
@@ -319,7 +321,7 @@ export class ArtNet {
     universeData: (number | null)[],
     universe: number,
     channel: number,
-    value: number,
+    value: number | null,
   ): void {
     // A DMX universe only has 512 channels
     if (!Number.isInteger(channel) || channel < 0 || channel >= 512) {
