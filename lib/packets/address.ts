@@ -1,4 +1,5 @@
 import { mergeInt16, splitInt16 } from "../utils/int16.js";
+import { readString, writeString } from "../utils/string.js";
 
 export interface IAddress {
   /**
@@ -101,10 +102,8 @@ export function buildContent(data: IAddress): number[] {
     protocol.low, // Protocol Version Low
     data.netSwitch, // NetSwitch
     data.bindIndex, // Bind Index
-    ...Buffer.from(data.shortName.slice(0, 18)), // PortName, 17 characters maximum
-    ...new Array(18 - data.shortName.length).fill(0), // Fill with null characters
-    ...Buffer.from(data.longName.slice(0, 64)), // Long name for the node, 63 characters maximum
-    ...new Array(64 - data.longName.length).fill(0), // Fill with null characters
+    ...writeString(data.shortName, 18), // PortName, 17 characters maximum, null terminated
+    ...writeString(data.longName, 64), // Long name for the node, 63 characters maximum, null terminated
     ...data.swIn, // Sw In for the 4 ports
     ...data.swOut, // Sw Out for the 4 ports
     data.subSwitch, // SubSwitch
@@ -120,8 +119,8 @@ export function parseContent(packet: number[]): IAddress {
     protocol,
     netSwitch: packet[12] ?? 0,
     bindIndex: packet[13] ?? 0,
-    shortName: Buffer.from(packet.slice(14, 32)).toString(),
-    longName: Buffer.from(packet.slice(32, 96)).toString(),
+    shortName: readString(packet.slice(14, 32)),
+    longName: readString(packet.slice(32, 96)),
     swIn: packet.slice(96, 100) as [number, number, number, number],
     swOut: packet.slice(100, 104) as [number, number, number, number],
     subSwitch: packet[104] ?? 0,

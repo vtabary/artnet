@@ -148,6 +148,15 @@ export class ArtNet {
     this.shortNodeName = options.shortNodeName ?? "ArtNet device";
     this.deviceStyle =
       options.deviceStyle ?? options.DEVICE_STYLE ?? DEVICE_STYLE.NODE;
+
+    // Registered once, so that opening the connection again does not duplicate the events
+    this.socket.events.on(
+      "message",
+      (message: IArtNetMessage, packet: number[]) => {
+        // A failing poll reply must not end as an unhandled rejection
+        this.onMessage(message, packet).catch(() => undefined);
+      },
+    );
   }
 
   public get events(): EventEmitter<{
@@ -158,11 +167,6 @@ export class ArtNet {
   }
 
   public async open(): Promise<void> {
-    this.socket.events.on(
-      "message",
-      (message: IArtNetMessage, packet: number[]) =>
-        this.onMessage(message, packet),
-    );
     await this.socket.listen();
   }
 
@@ -191,7 +195,8 @@ export class ArtNet {
           number,
           number,
         ];
-        const mac = address.mac.split(":").map(Number) as [
+        // MAC address bytes are written in hexadecimal
+        const mac = address.mac.split(":").map((b) => parseInt(b, 16)) as [
           number,
           number,
           number,
@@ -269,19 +274,11 @@ export class ArtNet {
 
     universe ??= 0;
 
-    if (typeof value === "object") {
-      await this.setFullUniverse(universe, value);
-    } else {
-      const universeData = this.data[universe] ?? new Array(512).fill(0);
-      this.data[universe] = universeData;
-
-      this.dataChanged[universe] ??= 0;
-
-      this.setDataChanged(universeData, universe, channel, value);
-      if (this.dataChanged[universe]) {
-        await this.send(universe);
-      }
-    }
+    await this.setValues(
+      universe,
+      channel,
+      typeof value === "object" ? value : [value],
+    );
 
     return true;
   }
@@ -293,18 +290,24 @@ export class ArtNet {
     universe: number,
     values: number[],
   ): Promise<void> {
+    await this.setValues(universe, 0, values);
+  }
+
+  /**
+   * Set the values starting from the given channel and send a packet to the network if something changed
+   */
+  private async setValues(
+    universe: number,
+    channel: number,
+    values: number[],
+  ): Promise<void> {
     const universeData = this.data[universe] ?? new Array(512).fill(0);
     this.data[universe] = universeData;
 
-    const channel = 0;
-    if (values.length === 0) {
-      return;
-    }
+    this.dataChanged[universe] ??= 0;
 
-    let index: number;
     values.forEach((val, i) => {
-      index = channel + i;
-      this.setDataChanged(universeData, universe, index, val);
+      this.setDataChanged(universeData, universe, channel + i, val);
     });
 
     if (this.dataChanged[universe]) {
@@ -318,9 +321,18 @@ export class ArtNet {
     channel: number,
     value: number,
   ): void {
+    // A DMX universe only has 512 channels
+    if (!Number.isInteger(channel) || channel < 0 || channel >= 512) {
+      return;
+    }
+
     if (typeof value === "number" && universeData[channel] !== value) {
       universeData[channel] = value ?? 0;
-      if (!this.dataChanged[universe] || channel > this.dataChanged[universe]) {
+      // dataChanged stores the number of channels to send, i.e. the highest changed index + 1
+      if (
+        !this.dataChanged[universe] ||
+        channel + 1 > this.dataChanged[universe]
+      ) {
         this.dataChanged[universe] = channel + 1;
       }
     }
@@ -430,24 +442,27 @@ export class ArtNet {
 
     this.throttleUniverse(universe);
 
+    // When nothing changed (e.g. a delayed refresh), send the full universe instead of an empty packet
+    let length = refresh ? 512 : this.dataChanged[universe] || 512;
+    // The DMX data length must be even, between 2 and 512
+    length = Math.min(512, length + (length % 2));
+    const universeData = this.data[universe] ?? new Array(512).fill(0);
+
     const { low: subUni, high: net } = splitInt16(universe);
     const message: IDmx = {
-      data:
-        this.data[universe]?.slice(
-          0,
-          refresh ? 512 : this.dataChanged[universe],
-        ) ?? [],
+      data: universeData.slice(0, length),
       sequence: 0,
       physical: 0,
       subUni,
       net,
       universe,
     };
+    // Reset before sending, so that changes made while sending are not lost
+    this.dataChanged[universe] = 0;
     await this.socket.send({
       type: OP_CODES.DMX,
       ...message,
     });
-    this.dataChanged[universe] = 0;
   }
 
   private throttleUniverse(universe: number): void {

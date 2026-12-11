@@ -25,7 +25,7 @@ export interface IIpProgReply {
 }
 
 export enum STATUS {
-  DHCP_ENABLED = 0x01000000,
+  DHCP_ENABLED = 0b01000000,
 }
 
 export function buildContent(data: IIpProgReply): number[] {
@@ -57,8 +57,8 @@ export function parseContent(packet: number[]): IIpProgReply {
     protocol: mergeInt16(packet[11] ?? 0, packet[10] ?? 0),
     progIp: packet.slice(16, 20) as [number, number, number, number],
     progSm: packet.slice(20, 24) as [number, number, number, number],
-    progPort: mergeInt16(packet[26] ?? 0, packet[25] ?? 0),
-    status: packet[27] ?? 0,
-    progDg: packet.slice(29, 33) as [number, number, number, number],
+    progPort: mergeInt16(packet[25] ?? 0, packet[24] ?? 0),
+    status: packet[26] ?? 0,
+    progDg: packet.slice(28, 32) as [number, number, number, number],
   };
 }

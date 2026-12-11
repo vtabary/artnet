@@ -25,16 +25,16 @@ export interface IIpProg {
 }
 
 export enum IP_PROG_COMMAND {
-  ENABLE_PROGRAMMING = 0x10000000,
-  ENABLE_DHCP = 0x01000000,
-  PROGRAM_DEFAULT_GATEWAY = 0x00010000,
+  ENABLE_PROGRAMMING = 0b10000000,
+  ENABLE_DHCP = 0b01000000,
+  PROGRAM_DEFAULT_GATEWAY = 0b00010000,
   /**
    * Set to return all three parameters to default
    */
-  RETURN_TO_DEFAULT = 0x00001000,
-  PROGRAM_IP_ADDRESS = 0x00000100,
-  PROGRAM_SUBNET_MASK = 0x00000010,
-  PROGRAM_PORT = 0x00000001,
+  RETURN_TO_DEFAULT = 0b00001000,
+  PROGRAM_IP_ADDRESS = 0b00000100,
+  PROGRAM_SUBNET_MASK = 0b00000010,
+  PROGRAM_PORT = 0b00000001,
 }
 
 export function buildContent(data: IIpProg): number[] {
@@ -67,7 +67,7 @@ export function parseContent(packet: number[]): IIpProg {
     command: packet[14] ?? 0,
     progIp: packet.slice(16, 20) as [number, number, number, number],
     progSm: packet.slice(20, 24) as [number, number, number, number],
-    progPort: mergeInt16(packet[26] ?? 0, packet[25] ?? 0),
-    progDg: packet.slice(28, 32) as [number, number, number, number],
+    progPort: mergeInt16(packet[25] ?? 0, packet[24] ?? 0),
+    progDg: packet.slice(26, 30) as [number, number, number, number],
   };
 }

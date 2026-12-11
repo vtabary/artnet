@@ -1,5 +1,6 @@
 import type { DEVICE_STYLE } from "../definitions.js";
 import { mergeInt16, splitInt16 } from "../utils/int16.js";
+import { readString, writeString } from "../utils/string.js";
 
 export interface IPollReply {
   ipAddress: [number, number, number, number];
@@ -57,14 +58,11 @@ export function buildContent(data: IPollReply): number[] {
     oem.low, // OEM, low
     data.ubeaVersion, // UBEA Version
     data.status1, // Status 1
-    estaManufacturer.high, // ESTA Manufacturer, low first
-    estaManufacturer.low, // ESTA Manufacturer, high
-    ...Buffer.from(data.shortNodeName.slice(0, 17)), // PortName
-    ...new Array(18 - data.shortNodeName.length).fill(0), // Port name, 17 characters maximum
-    ...Buffer.from(data.longNodeName.slice(0, 63)), // Long name for the node, 63 characters maximum
-    ...new Array(64 - data.longNodeName.length).fill(0), // Long name for the node, filled with null characters
-    ...Buffer.from(data.nodeReport.slice(0, 63)), // Node report, 63 characters maximum
-    ...new Array(64 - data.longNodeName.length).fill(0), // Node report, filled with null characters
+    estaManufacturer.low, // ESTA Manufacturer, low first
+    estaManufacturer.high, // ESTA Manufacturer, high
+    ...writeString(data.shortNodeName, 18), // Port name, 17 characters maximum, null terminated
+    ...writeString(data.longNodeName, 64), // Long name for the node, 63 characters maximum, null terminated
+    ...writeString(data.nodeReport, 64), // Node report, 63 characters maximum, null terminated
     numPorts.high, // Number of input or output ports, high first
     numPorts.low, // Number of input or output ports, low, maximum value is 4
     ...data.portTypes, // Port type
@@ -81,16 +79,16 @@ export function buildContent(data: IPollReply): number[] {
     data.deviceStyle, // Device style
     ...data.macAddress, // MAC address
     ...(data.bindIp ?? [0, 0, 0, 0]),
-    data.bindIndex,
-    data.status2,
+    data.bindIndex ?? 0,
+    data.status2 ?? 0,
     ...(data.goodOutputB ?? [0, 0, 0, 0]),
-    data.status3,
+    data.status3 ?? 0,
     ...(data.defaultRespUID ?? [0, 0, 0, 0, 0, 0]),
     user.high,
     user.low,
     refreshRate.high,
     refreshRate.low,
-    data.backgroundQueuePolicy,
+    data.backgroundQueuePolicy ?? 0,
   ];
 }
 
@@ -104,21 +102,21 @@ export function parseContent(packet: number[]): IPollReply {
     oem: mergeInt16(packet[21] ?? 0, packet[20] ?? 0),
     ubeaVersion: packet[22] ?? 0,
     status1: packet[23] ?? 0,
-    estaManufacturer: mergeInt16(packet[25] ?? 0, packet[24] ?? 0),
-    shortNodeName: Buffer.from(packet.slice(26, 44)).toString(),
-    longNodeName: Buffer.from(packet.slice(44, 108)).toString(),
-    nodeReport: Buffer.from(packet.slice(108, 172)).toString(),
+    estaManufacturer: mergeInt16(packet[24] ?? 0, packet[25] ?? 0),
+    shortNodeName: readString(packet.slice(26, 44)),
+    longNodeName: readString(packet.slice(44, 108)),
+    nodeReport: readString(packet.slice(108, 172)),
     numPorts: mergeInt16(packet[173] ?? 0, packet[172] ?? 0),
     portTypes: packet.slice(174, 178) as [number, number, number, number],
     goodInput: packet.slice(178, 182) as [number, number, number, number],
-    goodOutputA: packet.slice(183, 187) as [number, number, number, number],
-    swIn: packet.slice(188, 192) as [number, number, number, number],
-    swOut: packet.slice(193, 197) as [number, number, number, number],
-    sACNPriority: packet[198] ?? 0,
-    swMacro: packet[199] ?? 0,
-    swRemote: packet[200] ?? 0,
-    deviceStyle: packet[201] ?? 0,
-    macAddress: packet.slice(202, 208) as [
+    goodOutputA: packet.slice(182, 186) as [number, number, number, number],
+    swIn: packet.slice(186, 190) as [number, number, number, number],
+    swOut: packet.slice(190, 194) as [number, number, number, number],
+    sACNPriority: packet[194] ?? 0,
+    swMacro: packet[195] ?? 0,
+    swRemote: packet[196] ?? 0,
+    deviceStyle: packet[200] ?? 0,
+    macAddress: packet.slice(201, 207) as [
       number,
       number,
       number,
@@ -126,12 +124,12 @@ export function parseContent(packet: number[]): IPollReply {
       number,
       number,
     ],
-    bindIp: packet.slice(208, 212) as [number, number, number, number],
-    bindIndex: packet[212] ?? 0,
-    status2: packet[213] ?? 0,
-    goodOutputB: packet.slice(214, 218) as [number, number, number, number],
-    status3: packet[219] ?? 0,
-    defaultRespUID: packet.slice(220, 226) as [
+    bindIp: packet.slice(207, 211) as [number, number, number, number],
+    bindIndex: packet[211] ?? 0,
+    status2: packet[212] ?? 0,
+    goodOutputB: packet.slice(213, 217) as [number, number, number, number],
+    status3: packet[217] ?? 0,
+    defaultRespUID: packet.slice(218, 224) as [
       number,
       number,
       number,
@@ -139,8 +137,8 @@ export function parseContent(packet: number[]): IPollReply {
       number,
       number,
     ],
-    user: mergeInt16(packet[227] ?? 0, packet[226] ?? 0),
-    refreshRate: mergeInt16(packet[229] ?? 0, packet[228] ?? 0),
-    backgroundQueuePolicy: packet[230] ?? 0,
+    user: mergeInt16(packet[225] ?? 0, packet[224] ?? 0),
+    refreshRate: mergeInt16(packet[227] ?? 0, packet[226] ?? 0),
+    backgroundQueuePolicy: packet[228] ?? 0,
   };
 }

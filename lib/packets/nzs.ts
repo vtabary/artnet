@@ -118,16 +118,17 @@ function parseVLCContent(packet: number[]): IVLCPart {
     slotAddress: mergeInt16(packet[25] ?? 0, packet[24] ?? 0),
     payCount: mergeInt16(packet[27] ?? 0, packet[26] ?? 0),
     payCheck: mergeInt16(packet[29] ?? 0, packet[28] ?? 0),
-    depth: packet[30] ?? 0,
-    freq: mergeInt16(packet[32] ?? 0, packet[31] ?? 0),
-    modulation: mergeInt16(packet[34] ?? 0, packet[33] ?? 0),
-    payLang: mergeInt16(packet[36] ?? 0, packet[35] ?? 0),
-    beaconRepeat: mergeInt16(packet[38] ?? 0, packet[37] ?? 0),
+    depth: packet[31] ?? 0,
+    freq: mergeInt16(packet[33] ?? 0, packet[32] ?? 0),
+    modulation: mergeInt16(packet[35] ?? 0, packet[34] ?? 0),
+    payLang: mergeInt16(packet[37] ?? 0, packet[36] ?? 0),
+    beaconRepeat: mergeInt16(packet[39] ?? 0, packet[38] ?? 0),
   };
 }
 
 export function parseContent(packet: number[]): INZS | IVLC {
   const dataLength = mergeInt16(packet[17] ?? 0, packet[16] ?? 0);
+  const isVLC = isVLCPacket(packet);
 
   return {
     protocol: mergeInt16(packet[11] ?? 0, packet[10] ?? 0),
@@ -135,7 +136,8 @@ export function parseContent(packet: number[]): INZS | IVLC {
     startCode: packet[13] ?? 0,
     subUni: packet[14] ?? 0,
     net: packet[15] ?? 0,
-    data: packet.slice(18, 18 + dataLength),
-    ...(isVLCPacket(packet) ? parseVLCContent(packet) : {}),
+    // The VLC header (22 bytes) is not part of the payload
+    data: packet.slice(isVLC ? 40 : 18, 18 + dataLength),
+    ...(isVLC ? parseVLCContent(packet) : {}),
   };
 }

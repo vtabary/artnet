@@ -20,7 +20,8 @@ export function buildContent(data: IDataReply): number[] {
   const estaManufacturer = splitInt16(data.estaManufacturer ?? 0);
   const oem = splitInt16(data.oem ?? 0);
   const request = splitInt16(data.request ?? 0);
-  const payloadLength = splitInt16(data.payload.length ?? 0);
+  const payload = Buffer.from(data.payload).subarray(0, 512);
+  const payloadLength = splitInt16(payload.length);
 
   return [
     // Protocol
@@ -34,16 +35,18 @@ export function buildContent(data: IDataReply): number[] {
     request.low, // Request low
     payloadLength.high,
     payloadLength.low,
-    ...Buffer.from(data.payload.slice(0, 511)),
+    ...payload,
   ];
 }
 
 export function parseContent(packet: number[]): IDataReply {
+  const payloadLength = mergeInt16(packet[19] ?? 0, packet[18] ?? 0);
+
   return {
     protocol: mergeInt16(packet[11] ?? 0, packet[10] ?? 0),
     estaManufacturer: mergeInt16(packet[13] ?? 0, packet[12] ?? 0),
     oem: mergeInt16(packet[15] ?? 0, packet[14] ?? 0),
     request: mergeInt16(packet[17] ?? 0, packet[16] ?? 0),
-    payload: Buffer.from(packet.slice(20)).toString(),
+    payload: Buffer.from(packet.slice(20, 20 + payloadLength)).toString(),
   };
 }

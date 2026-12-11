@@ -4,7 +4,8 @@ import type { IArtNetMessage } from "./definitions.js";
 import { buildPacket, parsePacket } from "./packet.js";
 export class ArtNetSocket {
   private socketListener: dgram.Socket | null = null;
-  private socketSender: dgram.Socket | null = null;
+  private socketSender: Promise<dgram.Socket> | null = null;
+  private socketSenderReady: dgram.Socket | null = null;
 
   /**
    * @default "255.255.255.255"
@@ -87,18 +88,23 @@ export class ArtNetSocket {
     const socket = await this.bind(this.port, this.iface);
     this.socketListener = socket;
 
-    const isBroadcast =
-      this.host === "255.255.255.255" || this.host.endsWith(".255");
-
     socket.on("message", (message, rinfo) => {
+      // The host may have been changed with #setHost since the listening started
+      const isBroadcast =
+        this.host === "255.255.255.255" || this.host.endsWith(".255");
+
       // Ignore packets from an other source in unicast
       if (!isBroadcast && rinfo.address !== this.host) return;
-      this.events.emit(
-        "message",
-        parsePacket(Array.from(message)),
-        [...message],
-        rinfo,
-      );
+
+      let parsed: IArtNetMessage;
+      try {
+        parsed = parsePacket(Array.from(message));
+      } catch {
+        // Unsupported or malformed packet: ignore it instead of crashing the process
+        return;
+      }
+
+      this.events.emit("message", parsed, [...message], rinfo);
     });
   }
 
@@ -124,9 +130,18 @@ export class ArtNetSocket {
       return;
     }
 
-    const socket = this.socketSender;
-    await new Promise((resolve) => socket.close(() => resolve(undefined)));
+    const pending = this.socketSender;
     this.socketSender = null;
+    this.socketSenderReady = null;
+
+    let socket: dgram.Socket;
+    try {
+      socket = await pending;
+    } catch {
+      // The socket was never opened
+      return;
+    }
+    await new Promise((resolve) => socket.close(() => resolve(undefined)));
   }
 
   /**
@@ -159,11 +174,21 @@ export class ArtNetSocket {
    * If refresh is set to true all 512 channels will be sent, otherwise from channel 1 to the last changed channel
    */
   public async send(message: IArtNetMessage): Promise<number> {
-    let socket = this.socketSender;
-    if (!socket) {
-      socket = await this.bind(0, this.host);
-      this.socketSender = socket;
+    // Share the same pending promise between concurrent calls to create only one socket.
+    // The socket is bound on the interface (if any), not on the destination host.
+    if (!this.socketSender) {
+      const pending = this.bind(0, this.iface);
+      this.socketSender = pending;
+      pending.then(
+        (socket) => {
+          if (this.socketSender === pending) this.socketSenderReady = socket;
+        },
+        () => {
+          if (this.socketSender === pending) this.socketSender = null;
+        },
+      );
     }
+    const socket = this.socketSenderReady ?? (await this.socketSender);
     const buf = Buffer.from(buildPacket(message));
 
     return new Promise((resolve, reject) =>
