@@ -2,6 +2,7 @@ export { ArtNetSocket } from "./artnet-socket.js";
 export { ArtNet } from "./artnet.js";
 export { DEVICE_STYLE, OP_CODES } from "./definitions.js";
 export { ADDRESS_COMMAND } from "./packets/address.js";
+export { MalformedPacketError } from "./packets/errors.js";
 export { DATA_REQUEST, PRIORITY } from "./packets/definitions.js";
 export { STATUS } from "./packets/ip-prog-reply.js";
 export { IP_PROG_COMMAND } from "./packets/ip-prog.js";

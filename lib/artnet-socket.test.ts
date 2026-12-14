@@ -2,6 +2,7 @@ import dgram from "node:dgram";
 import { ArtNetSocket } from "./artnet-socket.js";
 import { OP_CODES } from "./definitions.js";
 import * as packetModule from "./packet.js";
+import { MalformedPacketError } from "./packets/errors.js";
 import { buildPacket } from "./packet.js";
 
 jest.mock("node:dgram");
@@ -157,6 +158,43 @@ describe("ArtNetSocket", () => {
       );
 
       expect(onError).not.toHaveBeenCalled();
+    });
+
+    it("should ignore the packets of other protocols without error", async () => {
+      const socket = new ArtNetSocket({ host: "255.255.255.255" });
+      const onError = jest.fn();
+      const onMessage = jest.fn();
+      socket.events.on("error", onError);
+      socket.events.on("message", onMessage);
+      const handler = await listen(socket);
+
+      handler(Buffer.from("hello world, this is not Art-Net"), RINFO);
+
+      expect(onError).not.toHaveBeenCalled();
+      expect(onMessage).not.toHaveBeenCalled();
+    });
+
+    it("should emit a MalformedPacketError for a truncated packet", async () => {
+      const socket = new ArtNetSocket({ host: "255.255.255.255" });
+      const onError = jest.fn();
+      const onMessage = jest.fn();
+      socket.events.on("error", onError);
+      socket.events.on("message", onMessage);
+      const handler = await listen(socket);
+
+      const packet = buildPacket({
+        type: OP_CODES.DMX,
+        sequence: 0,
+        physical: 0,
+        subUni: 0,
+        net: 0,
+        universe: 0,
+        data: [1, 2, 3, 4],
+      });
+      handler(Buffer.from(packet.slice(0, -2)), RINFO);
+
+      expect(onError).toHaveBeenCalledWith(expect.any(MalformedPacketError));
+      expect(onMessage).not.toHaveBeenCalled();
     });
 
     it("should emit an error for a packet which can't be read", async () => {

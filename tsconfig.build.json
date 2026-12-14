@@ -4,5 +4,5 @@
     // The sources are not published: embed them in the source maps
     "inlineSources": true
   },
-  "exclude": ["lib/**/*.test.ts"]
+  "exclude": ["lib/**/*.test.ts", "lib/test-utils/**"]
 }

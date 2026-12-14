@@ -4,6 +4,10 @@ import * as commandFunctions from "./packets/command.js";
 import * as dataReplyFunctions from "./packets/data-reply.js";
 import * as dataRequestFunctions from "./packets/data-request.js";
 import * as diagDataFunctions from "./packets/diag-data.js";
+import {
+  MalformedPacketError,
+  NotArtNetPacketError,
+} from "./packets/errors.js";
 import * as dmxFunctions from "./packets/dmx.js";
 import * as inputFunctions from "./packets/input.js";
 import * as ipProgReplyFunctions from "./packets/ip-prog-reply.js";
@@ -73,6 +77,76 @@ const SHARED_HEADER = [
   0, // 0x00
 ];
 
+/**
+ * Minimal length of each packet type, header included.
+ * Shorter packets from older versions of the protocol are accepted, their missing fields are read as 0.
+ * See https://art-net.org.uk/downloads/art-net.pdf
+ */
+const MIN_LENGTHS: Partial<Record<OP_CODES, number>> = {
+  [OP_CODES.POLL]: 14,
+  // Required by the specification
+  [OP_CODES.POLL_REPLY]: 207,
+  // Up to ProgPort: ProgDg did not exist in the previous versions
+  [OP_CODES.IP_PROG]: 26,
+  // Up to Status: ProgDg did not exist in the previous versions
+  [OP_CODES.IP_PROG_REPLY]: 27,
+  [OP_CODES.ADDRESS]: 107,
+  [OP_CODES.DATA_REQUEST]: 18,
+  [OP_CODES.DATA_REPLY]: 20,
+  [OP_CODES.DIAG_DATA]: 18,
+  [OP_CODES.TIME_CODE]: 19,
+  [OP_CODES.COMMAND]: 16,
+  [OP_CODES.TRIGGER]: 18,
+  [OP_CODES.DMX]: 18,
+  [OP_CODES.SYNC]: 14,
+  [OP_CODES.NZS]: 18,
+  [OP_CODES.INPUT]: 20,
+};
+
+/**
+ * For the packets with a variable data length: position of the length (big endian, 2 bytes), followed by the data
+ */
+const DATA_LENGTH_OFFSETS: Partial<Record<OP_CODES, number>> = {
+  [OP_CODES.DMX]: 16,
+  [OP_CODES.NZS]: 16,
+  [OP_CODES.COMMAND]: 14,
+  [OP_CODES.DIAG_DATA]: 16,
+  [OP_CODES.DATA_REPLY]: 18,
+};
+
+const MAX_DATA_LENGTH = 512;
+
+/**
+ * The largest fixed size of the supported packets (TRIGGER, DMX). Shorter packets are padded with 0 up to this size before being read.
+ */
+const PADDED_LENGTH = 530;
+
+/**
+ * Throws if the data is not an Art-Net packet or if it is too short for its type
+ */
+function checkPacket(data: number[], opCode: OP_CODES): void {
+  const minLength = MIN_LENGTHS[opCode];
+  if (minLength !== undefined && data.length < minLength) {
+    throw new MalformedPacketError(
+      `Packet 0x${opCode.toString(16)} too short: ${data.length} bytes, ${minLength} expected at least`,
+    );
+  }
+
+  const lengthOffset = DATA_LENGTH_OFFSETS[opCode];
+  if (lengthOffset !== undefined) {
+    const length = mergeInt16(
+      data[lengthOffset + 1] ?? 0,
+      data[lengthOffset] ?? 0,
+    );
+    const available = data.length - lengthOffset - 2;
+    if (length > MAX_DATA_LENGTH || length > available) {
+      throw new MalformedPacketError(
+        `Packet 0x${opCode.toString(16)} declares ${length} bytes of data, ${Math.min(available, MAX_DATA_LENGTH)} available at most`,
+      );
+    }
+  }
+}
+
 export function buildPacket<T extends IArtNetContent>(
   data: { type: OP_CODES } & T,
 ): number[] {
@@ -90,14 +164,31 @@ export function buildPacket<T extends IArtNetContent>(
 
 /**
  * See http://www.artisticlicence.com/WebSiteMaster/User%20Guides/art-net.pdf page 40
+ * @throws NotArtNetPacketError when the data does not start with the Art-Net header and an opcode
+ * @throws MalformedPacketError when the packet is too short for its type or its data length is wrong
+ * @throws NotImplementedPacketError when the packet type is not supported
  */
 export function parsePacket<T extends IArtNetContent>(
   data: number[],
 ): { type: OP_CODES } & T {
-  const OP_CODES: OP_CODES = mergeInt16(data[8] ?? 0, data[9] ?? 0);
+  if (
+    data.length < SHARED_HEADER.length + 2 ||
+    SHARED_HEADER.some((byte, i) => data[i] !== byte)
+  ) {
+    throw new NotArtNetPacketError();
+  }
+
+  const opCode: OP_CODES = mergeInt16(data[8] ?? 0, data[9] ?? 0);
+  checkPacket(data, opCode);
+
+  // The fields missing in a short packet are read as 0
+  const padded =
+    data.length < PADDED_LENGTH
+      ? [...data, ...new Array<number>(PADDED_LENGTH - data.length).fill(0)]
+      : data;
 
   return {
-    type: OP_CODES,
-    ...(FUNCTIONS[OP_CODES]?.parseContent(data) as T),
+    type: opCode,
+    ...(FUNCTIONS[opCode]?.parseContent(padded) as T),
   };
 }

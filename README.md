@@ -115,6 +115,23 @@ artnet.events.on("error", (error) => {
 
 The `error` event is only emitted when a listener is registered: without one, these errors are ignored and the process does not crash.
 
+The received packets are checked before being read:
+
+- the data that does not start with the `Art-Net` header (another protocol on the same port) is ignored, without error;
+- the packet types that are not supported (see below) are ignored, without error;
+- an Art-Net packet too short for its type, or whose data length is wrong (more than the bytes received, or more than 512), is rejected with a `MalformedPacketError` on the `error` event;
+- a shorter packet sent by a device using an older version of the protocol is accepted when its required fields are present: the missing fields are read as `0`.
+
+```typescript
+import { MalformedPacketError } from "@vtabary/artnet";
+
+artnet.events.on("error", (error) => {
+  if (error instanceof MalformedPacketError) {
+    // a device sent an invalid packet
+  }
+});
+```
+
 #### Options
 
 - `host`: the destination address (Default `"255.255.255.255"`)

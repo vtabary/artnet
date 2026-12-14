@@ -2,7 +2,10 @@ import dgram from "node:dgram";
 import { EventEmitter } from "node:events";
 import type { IArtNetMessage } from "./definitions.js";
 import { buildPacket, parsePacket } from "./packet.js";
-import { NotImplementedPacketError } from "./packets/not-implemented.js";
+import {
+  NotArtNetPacketError,
+  NotImplementedPacketError,
+} from "./packets/errors.js";
 
 export type ArtNetSocketEvents = {
   message: [
@@ -116,8 +119,11 @@ export class ArtNetSocket {
         parsed = parsePacket(Array.from(message));
       } catch (e) {
         // Never throw in the socket handler, it would crash the process.
-        // Unsupported packets are expected on the network, only the malformed ones are reported.
-        if (!(e instanceof NotImplementedPacketError)) {
+        // Other protocols and unsupported packets are expected on the network, only the malformed ones are reported.
+        if (
+          !(e instanceof NotImplementedPacketError) &&
+          !(e instanceof NotArtNetPacketError)
+        ) {
           this.emitError(e);
         }
         return;
