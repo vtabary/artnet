@@ -9,6 +9,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 ## Commands
 
 - `npm test`: runs the Jest tests (`npx jest lib/packet.test.ts` for one file)
+- `npm run test:coverage`: runs the tests with the coverage report (`coverage/`, ignored by git)
 - `npm run typecheck`: checks the sources and the tests
 - `npx tsc -p tsconfig.json --noEmit`: checks the tests with the stricter options used by VSCode (`noUncheckedIndexedAccess`, `exactOptionalPropertyTypes`), which `npm run typecheck` does not apply to the tests. Run it too.
 - `npm run format:check`: Prettier check, `npx prettier --write lib` to format
@@ -45,6 +46,7 @@ Check the packet layouts and the protocol rules in the Art-Net 4 specification, 
 - Every new packet type is added to `MESSAGES` in `lib/test-utils/packet-fixtures.ts`: it is then covered by the build/parse round trip and truncation tests.
 - A packet test checks the offsets of the fields against the specification table, not only the round trip.
 - For a bug fix, check that the new test fails without the fix.
+- The README coverage badge needs no external service: on each push on master, the `coverage` job of `build.yml` writes the line coverage in a shields.io endpoint JSON (`coverage.json`) and force pushes it alone on the orphan `badges` branch. Never merge or delete this branch.
 
 ## Commit messages and releases
 

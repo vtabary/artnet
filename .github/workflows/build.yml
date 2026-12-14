@@ -31,6 +31,55 @@ jobs:
       # Builds the package (prepack) and lists its content
       - run: npm pack --dry-run
 
+  # Updates the coverage badge of the README, without external service: the shields.io endpoint
+  # JSON is force pushed alone on the orphan "badges" branch, read by the README badge.
+  coverage:
+    needs: test
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    name: Update the coverage badge
+    permissions:
+      contents: write
+    concurrency:
+      group: coverage-badge
+      cancel-in-progress: true
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run test:coverage
+      - name: Build the badge
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const { pct } = JSON.parse(fs.readFileSync("coverage/coverage-summary.json", "utf8")).total.lines;
+            const COLORS = [[90, "brightgreen"], [80, "green"], [70, "yellowgreen"], [60, "yellow"], [0, "red"]];
+            const color = COLORS.find(([min]) => pct >= min)[1];
+            const badge = { schemaVersion: 1, label: "coverage", message: `${Math.floor(pct)}%`, color };
+            fs.writeFileSync("coverage.json", JSON.stringify(badge) + "\n");
+          '
+          cat coverage.json
+      - name: Push the badge on the badges branch
+        run: |
+          # Nothing to push when the badge did not change
+          if git fetch --depth=1 origin badges 2>/dev/null &&
+            git show FETCH_HEAD:coverage.json | cmp -s - coverage.json; then
+            echo "The coverage badge is up to date"
+            exit 0
+          fi
+          mv coverage.json "$RUNNER_TEMP/coverage.json"
+          git checkout --orphan badges
+          git rm -rf --quiet .
+          mv "$RUNNER_TEMP/coverage.json" coverage.json
+          git add coverage.json
+          git -c user.name="github-actions[bot]" \
+            -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit --quiet -m "chore: update the coverage badge"
+          git push --force origin badges
+
   commitlint:
     runs-on: ubuntu-latest
     name: Check the commit messages

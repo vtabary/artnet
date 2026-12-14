@@ -3,6 +3,7 @@
 [![License][mit-badge]][mit-url]
 [![NPM Version](https://img.shields.io/npm/v/%40vtabary%2Fartnet)](https://www.npmjs.com/package/@vtabary/artnet)
 [![Node.js Package](https://github.com/vtabary/artnet/actions/workflows/build.yml/badge.svg)](https://github.com/vtabary/artnet/actions/workflows/build.yml)
+[![Coverage](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fvtabary%2Fartnet%2Fbadges%2Fcoverage.json)](https://github.com/vtabary/artnet/actions/workflows/build.yml)
 
 > A [Node.js](http://nodejs.org) module to send and receive [Art-Net](http://en.wikipedia.org/wiki/Art-Net) messages: DMX output to Art-Net nodes, poll replies, and the Art-Net 4 packets (including the RDM ones).
 
@@ -329,12 +330,13 @@ socket.events.on("message", (message) => {
 ```bash
 npm ci
 npm test               # Jest tests
+npm run test:coverage  # Jest tests with the coverage report
 npm run typecheck      # TypeScript check of the sources and the tests
 npm run format:check   # Prettier check
 npm run build          # Compiles to dist/
 ```
 
-The commit messages follow the [Conventional Commits](https://www.conventionalcommits.org/) and are checked by commitlint. [release-please](https://github.com/googleapis/release-please) builds the versions and the changelog from them: merging its release pull request publishes the package on npm and GitHub Packages.
+The commit messages follow the [Conventional Commits](https://www.conventionalcommits.org/) and are checked by commitlint. On each push on master, the CI updates the coverage badge (lines covered by the tests) on the `badges` branch. [release-please](https://github.com/googleapis/release-please) builds the versions and the changelog from them: merging its release pull request publishes the package on npm and GitHub Packages.
 
 # AI disclosure
 
