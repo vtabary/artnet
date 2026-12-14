@@ -1,22 +1,46 @@
 import { mergeInt16, splitInt16 } from "../utils/int16.js";
 
+/**
+ * See https://art-net.org.uk/downloads/art-net.pdf, ArtTimeCode
+ */
 export interface ITimeCode {
   /**
    * Art-Net protocol revision number
    */
   protocol?: number;
+  /**
+   * The stream of time code, 0 is the master
+   */
   streamId: number;
+  /**
+   * From 0 to 29, depending on the time code type
+   */
   frames: number;
   seconds: number;
   minutes: number;
   hours: number;
-  type: TIME_CODE_TYPE;
+  /**
+   * The frame rate. Not named `type`, which is the opcode of the message.
+   */
+  timeCodeType: TIME_CODE_TYPE;
 }
 
-export const enum TIME_CODE_TYPE {
+export enum TIME_CODE_TYPE {
+  /**
+   * 24fps
+   */
   FILM = 0,
+  /**
+   * 25fps
+   */
   EBU = 1,
+  /**
+   * 29.97fps
+   */
   DF = 2,
+  /**
+   * 30fps
+   */
   SMPTE = 3,
 }
 
@@ -27,13 +51,13 @@ export function buildContent(data: ITimeCode): number[] {
     // Protocol
     protocol.high, // Protocol Version High
     protocol.low, // Protocol Version Low
-    0,
+    0, // Filler1
     data.streamId,
     data.frames,
     data.seconds,
     data.minutes,
     data.hours,
-    data.type,
+    data.timeCodeType,
   ];
 }
 
@@ -47,6 +71,6 @@ export function parseContent(packet: number[]): ITimeCode {
     seconds: packet[15] ?? 0,
     minutes: packet[16] ?? 0,
     hours: packet[17] ?? 0,
-    type: packet[18] ?? TIME_CODE_TYPE.FILM,
+    timeCodeType: packet[18] ?? TIME_CODE_TYPE.FILM,
   };
 }

@@ -248,8 +248,6 @@ All the Art-Net messages received are emitted, whatever their source: the host i
 
 Every supported packet is covered by build/parse tests, but only `POLL`, `POLL_REPLY`, `DMX` and `TRIGGER` have been tested with real devices.
 
-The `TIME_CODE` packet is currently not usable: its `type` field conflicts with the message type.
-
 The RDM packets (`TOD_REQUEST`, `TOD_DATA`, `TOD_CONTROL`, `RDM` and `RDM_SUB`) are built and read as defined by the Art-Net 4 specification, but the library does not act as an RDM controller nor as an RDM gateway: it does not reply to them, nor discover the devices. The content of the RDM messages carried by `RDM` (`rdmPacket`, without the DMX start code) is not decoded.
 
 ```typescript

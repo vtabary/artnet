@@ -206,6 +206,19 @@ export const MESSAGES: [string, IArtNetMessage][] = [
   ],
   ["SYNC", { type: OP_CODES.SYNC, protocol: 14 }],
   [
+    "TIME_CODE",
+    {
+      type: OP_CODES.TIME_CODE,
+      protocol: 14,
+      streamId: 0,
+      frames: 12,
+      seconds: 34,
+      minutes: 56,
+      hours: 7,
+      timeCodeType: 3,
+    },
+  ],
+  [
     "TOD_REQUEST",
     {
       type: OP_CODES.TOD_REQUEST,
