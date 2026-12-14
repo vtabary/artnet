@@ -4,7 +4,7 @@
 [![NPM Version](https://img.shields.io/npm/v/%40vtabary%2Fartnet)](https://www.npmjs.com/package/@vtabary/artnet)
 [![Node.js Package](https://github.com/vtabary/artnet/actions/workflows/build.yml/badge.svg)](https://github.com/vtabary/artnet/actions/workflows/build.yml)
 
-> This is a [Node.js](http://nodejs.org) module that can be used to send ArtDMX packages to an [Art-Net](http://en.wikipedia.org/wiki/Art-Net) node.
+> A [Node.js](http://nodejs.org) module to send and receive [Art-Net](http://en.wikipedia.org/wiki/Art-Net) messages: DMX output to Art-Net nodes, poll replies, and the Art-Net 4 packets (including the RDM ones).
 
 Based on the work of [hobbyquaker](https://github.com/hobbyquaker/artnet)
 
@@ -14,7 +14,7 @@ Based on the work of [hobbyquaker](https://github.com/hobbyquaker/artnet)
 npm install @vtabary/artnet
 ```
 
-The package is published as an ES module.
+The package is published as an ES module and requires Node.js 22 or later. The TypeScript types are included.
 
 ## Usage
 
@@ -62,7 +62,7 @@ You can omit the channel, it defaults to `0`:
 await artnet.set([255, 127]);
 ```
 
-To use an other universe, give it before the channel:
+To use another universe, give it before the channel:
 
 ```typescript
 // Set the channel 0 of the universe 2 to 255
@@ -110,6 +110,16 @@ artnet.events.on("message", (message, packet) => {
 await artnet.open();
 ```
 
+#### Events
+
+The `events` property is a Node.js `EventEmitter`:
+
+| Event     | Arguments           | Emitted                                                  |
+| --------- | ------------------- | -------------------------------------------------------- |
+| `dmx`     | `message`           | For each DMX message received                            |
+| `message` | `message`, `packet` | For each message received, parsed, with the raw packet   |
+| `error`   | `error`             | For the errors without caller to reject them (see below) |
+
 #### Errors
 
 The errors of `set()`, `setFullUniverse()`, `trigger()` and `open()` are returned by their promise. The other errors can't be returned to a caller: socket errors once opened, packets that can't be read, failing poll replies, and failing sends in the background (the periodic refresh and the throttled sends). They are emitted on the `error` event:
@@ -149,6 +159,7 @@ artnet.events.on("error", (error) => {
 - `nodeName`: the long name of the node in the poll replies, 63 characters maximum (Default `"Art Net device"`)
 - `shortNodeName`: the short name of the node in the poll replies, 17 characters maximum (Default `"ArtNet device"`)
 - `deviceStyle`: the style of the device in the poll replies, one of `DEVICE_STYLE` (Default `DEVICE_STYLE.NODE`)
+- `DEVICE_STYLE`: deprecated, use `deviceStyle` instead
 - `pollReplyDelay`: the maximum delay before replying to a poll, in milliseconds. The reply is sent after a random delay up to this value, as recommended by Art-Net to avoid the bunching of the replies on large networks. `0` replies immediately (Default `1000`)
 
 #### Methods
@@ -174,7 +185,7 @@ Returns a promise resolved with `true`.
 
 ##### **setFullUniverse(** _uint15_ **universe** , _array[uint8 | null]_ **values** **)**
 
-Sets the values of a universe starting from the channel 0.
+Sets the values of a universe starting from the channel 0. Returns a promise.
 
 ##### **trigger(** [ [ _uint16_ **oem** , ] _uint8_ **subkey** , ] _uint8_ **key** **)**
 
@@ -191,6 +202,8 @@ Defaults:
 
 `trigger`s are NEVER throttled, as they are time sensitive. They are always sent immediately upon processing.
 
+Returns a promise resolved with `true`.
+
 ##### **sync( )**
 
 Sends an ArtSync packet to the host. The nodes in synchronous mode output the DMX data received since the previous ArtSync at the same time. Call it once the `set()` promises have resolved: a value changed during the throttling (less than 25ms after the previous send of its universe) is sent later, after the ArtSync. Returns a promise.
@@ -201,7 +214,11 @@ Listens to the Art-Net messages and replies to the polls. Returns a promise.
 
 ##### **close( )**
 
-Closes the connections and stops the refresh intervals. Returns a promise.
+Closes the connections, stops the refresh intervals and cancels the pending poll replies. Returns a promise.
+
+##### **clear( )**
+
+Stops the refresh intervals, cancels the pending poll replies and forgets the values of all the universes, without closing the connections.
 
 ##### **setHost(** _string_ **host** **)**
 
@@ -243,7 +260,37 @@ await socket.send({
 await socket.close();
 ```
 
+#### Methods
+
+- `listen()`: listens to the Art-Net messages on the port. Returns a promise, rejected if the port can't be bound.
+- `send(message, destination?)`: sends a message to the host and port of the socket, or to the given `{ address, port }` destination (e.g. to reply to the sender of a message). Returns a promise resolved with the number of bytes sent.
+- `close()`: closes the sockets. Returns a promise.
+- `setHost(host)` and `setPort(port)`: change the destination of the sent messages, as for `ArtNet`.
+
+#### Events
+
+- `message`: `(message, packet, rinfo)`, for each Art-Net message received: the parsed message, the raw packet, and the sender (`rinfo.address`, `rinfo.port`)
+- `error`: `(error)`, see below
+
 All the Art-Net messages received are emitted, whatever their source: the host is only the destination of the sent messages. To keep only the messages of some machines, filter them with `rinfo.address`. The packets that are not supported (see below) are ignored. The socket errors once listening, and the received packets that can't be read, are emitted on the `error` event, only when a listener is registered: `socket.events.on("error", (error) => { ... })`.
+
+### Supported packets
+
+The messages are objects with a `type` field, one of `OP_CODES`, and the fields of the packet. Their TypeScript interfaces are exported:
+
+| `OP_CODES`                               | Interface                                |
+| ---------------------------------------- | ---------------------------------------- |
+| `POLL`, `POLL_REPLY`                     | `IPoll`, `IPollReply`                    |
+| `DMX`, `NZS`, `SYNC`                     | `IDmx`, `INZS` / `IVLC`, `ISync`         |
+| `ADDRESS`, `INPUT`                       | `IAddress`, `IInput`                     |
+| `IP_PROG`, `IP_PROG_REPLY`               | `IIpProg`, `IIpProgReply`                |
+| `DATA_REQUEST`, `DATA_REPLY`             | `IDataRequest`, `IDataReply`             |
+| `DIAG_DATA`, `COMMAND`, `TRIGGER`        | `IDiagData`, `ICommand`, `ITrigger`      |
+| `TIME_CODE`                              | `ITimeCode`                              |
+| `TOD_REQUEST`, `TOD_DATA`, `TOD_CONTROL` | `ITodRequest`, `ITodData`, `ITodControl` |
+| `RDM`, `RDM_SUB`                         | `IRdm`, `IRdmSub`                        |
+
+The other exported types are `IArtNetOptions`, `IArtNetEvents`, `IArtNetSocketEvents`, `ISetOptions`, `ITriggerOptions`, `IDmxValues` and `IUid`.
 
 # Warning
 
@@ -253,6 +300,9 @@ The RDM packets (`TOD_REQUEST`, `TOD_DATA`, `TOD_CONTROL`, `RDM` and `RDM_SUB`) 
 
 ```typescript
 import { ArtNetSocket, OP_CODES } from "@vtabary/artnet";
+
+const socket = new ArtNetSocket({ host: "2.255.255.255" });
+await socket.listen();
 
 // Ask the Table of RDM Devices of the universe 0x0012
 await socket.send({ type: OP_CODES.TOD_REQUEST, net: 0x00, addresses: [0x12] });
@@ -271,7 +321,26 @@ socket.events.on("message", (message) => {
 
 # Further Reading
 
-- [Art-Net protocol specification](http://www.artisticlicence.com/WebSiteMaster/User%20Guides/art-net.pdf)
+- [Art-Net 4 protocol specification](https://art-net.org.uk/downloads/art-net.pdf)
+- [Changelog](CHANGELOG.md)
+
+# Development
+
+```bash
+npm ci
+npm test               # Jest tests
+npm run typecheck      # TypeScript check of the sources and the tests
+npm run format:check   # Prettier check
+npm run build          # Compiles to dist/
+```
+
+The commit messages follow the [Conventional Commits](https://www.conventionalcommits.org/) and are checked by commitlint. [release-please](https://github.com/googleapis/release-please) builds the versions and the changelog from them: merging its release pull request publishes the package on npm and GitHub Packages.
+
+# AI disclosure
+
+Since version 3.2.0, parts of this library (bug fixes, new features, tests and documentation) have been written with the assistance of [Claude Code](https://claude.com/claude-code), an AI coding assistant by Anthropic. The maintainer directed this work, made the design decisions and validated the changes before committing them. The packet layouts were checked against the Art-Net 4 specification rather than generated from memory.
+
+As stated in the [Warning](#warning) section, only some packets have been tested with real devices: please report any issue.
 
 # License
 

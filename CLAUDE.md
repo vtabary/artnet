@@ -65,3 +65,4 @@ Check the packet layouts and the protocol rules in the Art-Net 4 specification, 
 - All typescript types and interfaces must begin with a "I". Example: IMyType, IMyInterface
 - All "global" constants, `const` outside any function or method, must be named with underscores and uppercase
 - For each notable change in the project (architecture, decision, ...), update the CLAUDE.md file along the code changes, without commiting it, to keep track of the project history and conventions.
+- Update the README file as soon as a change could concern it like changes on public API, behavior, ...
