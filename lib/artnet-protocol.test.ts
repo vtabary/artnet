@@ -73,7 +73,10 @@ describe("ArtNet protocol", () => {
   });
 
   describe("poll reply", () => {
-    function poll(sender?: string): ArtNet {
+    function poll(
+      sender?: string,
+      message: object = { flags: 0, diagPriority: 0x10 },
+    ): ArtNet {
       jest.spyOn(os, "networkInterfaces").mockReturnValue({
         lo: [
           {
@@ -106,7 +109,7 @@ describe("ArtNet protocol", () => {
       setImmediate(() =>
         mockEvents.emit(
           "message",
-          { type: OP_CODES.POLL, flags: 0, diagPriority: 0x10 },
+          { type: OP_CODES.POLL, ...message },
           [],
           sender
             ? { address: sender, family: "IPv4", port: 6454, size: 0 }
@@ -137,6 +140,52 @@ describe("ArtNet protocol", () => {
       const artnet = poll();
 
       expect(await replies()).toEqual([]);
+      artnet.close();
+    });
+
+    it("should count the replies sent in the NodeReport", async () => {
+      const artnet = poll("10.0.0.50");
+      await replies();
+      mockSocket.send.mockClear();
+      // Second poll
+      (
+        ArtNetSocket.prototype as unknown as { events: EventEmitter }
+      ).events.emit(
+        "message",
+        { type: OP_CODES.POLL, flags: 0, diagPriority: 0x10 },
+        [],
+        { address: "10.0.0.50", family: "IPv4", port: 6454, size: 0 },
+      );
+
+      const { buffer } = (await replies())[0]!;
+      // NodeReport at bytes 108 to 171
+      expect(buffer.subarray(108, 108 + 12).toString()).toBe("#0001 [0002]");
+      artnet.close();
+    });
+
+    it("should not reply to a targeted poll out of its universes", async () => {
+      const artnet = poll("10.0.0.50", {
+        flags: 0x20,
+        diagPriority: 0x10,
+        bottomTargetPort: 0x10,
+        topTargetPort: 0x1f,
+      });
+      await artnet.set(0, 0, 255);
+
+      expect(await replies()).toEqual([]);
+      artnet.close();
+    });
+
+    it("should reply to a targeted poll including one of its universes", async () => {
+      const artnet = poll("10.0.0.50", {
+        flags: 0x20,
+        diagPriority: 0x10,
+        bottomTargetPort: 0x10,
+        topTargetPort: 0x1f,
+      });
+      await artnet.set(0x12, 0, 255);
+
+      expect(await replies()).toHaveLength(1);
       artnet.close();
     });
 

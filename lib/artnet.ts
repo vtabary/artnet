@@ -9,7 +9,12 @@ import { ArtNetSocket } from "./artnet-socket.js";
 import { DEVICE_STYLE, OP_CODES, type IArtNetMessage } from "./definitions.js";
 import { DmxSender } from "./dmx-sender.js";
 import type { IDmx } from "./packets/dmx.js";
-import { buildPollRepliesFor } from "./poll-replies.js";
+import type { IPoll } from "./packets/poll.js";
+import {
+  buildPollRepliesFor,
+  formatNodeReport,
+  isPollTarget,
+} from "./poll-replies.js";
 
 export interface ArtNetOptions {
   /**
@@ -88,6 +93,10 @@ export class ArtNet {
   private readonly nodeName: string;
   private readonly shortNodeName: string;
   private readonly deviceStyle: DEVICE_STYLE;
+  /**
+   * The number of poll replies sent, reported in their NodeReport
+   */
+  private pollReplyCounter = 0;
 
   constructor(options: ArtNetOptions) {
     this.iface = options.iface ?? "";
@@ -144,7 +153,7 @@ export class ArtNet {
   ): Promise<void> {
     switch (message.type) {
       case OP_CODES.POLL:
-        await this.onPoll(sender);
+        await this.onPoll(message, sender);
         break;
       case OP_CODES.DMX:
         this.eventEmitter.emit("dmx", message);
@@ -160,22 +169,28 @@ export class ArtNet {
    * The replies are sent to the sender of the poll only: ArtPollReply must not be broadcast (Art-Net 4).
    * See https://art-net.org.uk/downloads/art-net.pdf, ArtPoll and ArtPollReply
    */
-  private async onPoll(sender?: string): Promise<void> {
-    if (!sender) return;
+  private async onPoll(poll: IPoll, sender?: string): Promise<void> {
+    const universes = this.dmx.universes;
+    if (!sender || !isPollTarget(poll, universes)) return;
 
     const replies = buildPollRepliesFor(
       {
         shortNodeName: this.shortNodeName,
         nodeName: this.nodeName,
         deviceStyle: this.deviceStyle,
-        universes: this.dmx.universes,
+        universes,
       },
       sender,
       this.iface,
     );
 
     await Promise.all(
-      replies.map((reply) => this.socket.send(reply, { address: sender })),
+      replies.map((reply) =>
+        this.socket.send(
+          { ...reply, nodeReport: formatNodeReport(++this.pollReplyCounter) },
+          { address: sender },
+        ),
+      ),
     );
   }
 

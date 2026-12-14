@@ -4,6 +4,8 @@ import {
   buildPollReplies,
   buildPollRepliesFor,
   findReceivingInterface,
+  formatNodeReport,
+  isPollTarget,
   getNetworkInterfaces,
   groupUniverses,
   type NetworkInterface,
@@ -122,6 +124,8 @@ describe("poll replies", () => {
         swIn: [0, 0, 0, 0],
         bindIp: [10, 0, 0, 1],
         bindIndex: 1,
+        // Supports the 15 bits Port-Address
+        status2: 0x08,
       });
     });
 
@@ -158,6 +162,42 @@ describe("poll replies", () => {
         { bindIndex: 2, numPorts: 1, subSwitch: 0 },
         { bindIndex: 3, numPorts: 1, subSwitch: 1 },
       ]);
+    });
+  });
+
+  describe("isPollTarget()", () => {
+    const TARGETED = {
+      flags: 0x20,
+      diagPriority: 0x10,
+      bottomTargetPort: 0x10,
+      topTargetPort: 0x1f,
+    };
+
+    it("should reply to a poll without Targeted Mode", () => {
+      expect(isPollTarget({ ...TARGETED, flags: 0 }, [])).toBe(true);
+    });
+
+    it("should reply in Targeted Mode when a universe is in the range, bounds included", () => {
+      expect(isPollTarget(TARGETED, [0, 0x10])).toBe(true);
+      expect(isPollTarget(TARGETED, [0x1f])).toBe(true);
+    });
+
+    it("should not reply in Targeted Mode when no universe is in the range", () => {
+      expect(isPollTarget(TARGETED, [0x0f, 0x20])).toBe(false);
+      expect(isPollTarget(TARGETED, [])).toBe(false);
+    });
+  });
+
+  describe("formatNodeReport()", () => {
+    it("should format the report as #xxxx [yyyy] zzzz", () => {
+      expect(formatNodeReport(42)).toBe(
+        "#0001 [0042] Power On Tests successful",
+      );
+    });
+
+    it("should roll the counter over after 9999", () => {
+      expect(formatNodeReport(9999)).toContain("[9999]");
+      expect(formatNodeReport(10000)).toContain("[0000]");
     });
   });
 

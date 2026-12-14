@@ -1,8 +1,11 @@
 import os from "node:os";
-import { DEVICE_STYLE, OP_CODES, type IArtNetMessage } from "./definitions.js";
+import { DEVICE_STYLE, OP_CODES } from "./definitions.js";
 import type { IPollReply } from "./packets/poll-reply.js";
+import { FLAGS, type IPoll } from "./packets/poll.js";
 
 type IPv4 = [number, number, number, number];
+
+export type IPollReplyMessage = IPollReply & { type: OP_CODES.POLL_REPLY };
 
 export interface NetworkInterface {
   ip: IPv4;
@@ -32,6 +35,14 @@ const GOOD_INPUT_DATA_RECEIVED = 0b1000_0000;
  * The maximum number of ports in a poll reply
  */
 const MAX_PORTS = 4;
+/**
+ * Status2: the node supports the 15 bits Port-Address (Art-Net 3 or 4)
+ */
+const STATUS2_PORT_ADDRESS_15_BITS = 0b0000_1000;
+/**
+ * The NodeReport counter rolls over at 9999
+ */
+const NODE_REPORT_COUNTER_MAX = 10000;
 const ART_NET_PORT = 0x1936;
 
 function parseIPv4(address: string): IPv4 {
@@ -101,7 +112,7 @@ function ports(
 export function buildPollReplies(
   iface: NetworkInterface,
   node: NodeDescription,
-): (IPollReply & { type: OP_CODES.POLL_REPLY })[] {
+): IPollReplyMessage[] {
   const groups = groupUniverses(node.universes);
   if (groups.length === 0) groups.push([]);
 
@@ -139,8 +150,31 @@ export function buildPollReplies(
       bindIp: iface.ip,
       // The replies of a same device are numbered from 1
       bindIndex: index + 1,
+      status2: STATUS2_PORT_ADDRESS_15_BITS,
     };
   });
+}
+
+/**
+ * Whether the node must reply to a poll: in Targeted Mode, only when one of its universes is in the range of the poll.
+ * See https://art-net.org.uk/downloads/art-net.pdf, ArtPoll, Targeted Mode
+ */
+export function isPollTarget(poll: IPoll, universes: number[]): boolean {
+  if (!(poll.flags & FLAGS.ENABLE_TARGETED_MODE)) return true;
+
+  const bottom = poll.bottomTargetPort ?? 0;
+  const top = poll.topTargetPort ?? 0;
+  return universes.some((universe) => universe >= bottom && universe <= top);
+}
+
+/**
+ * The NodeReport of a poll reply: "#xxxx [yyyy] zzzz", with the status code RcPowerOk (0x0001)
+ * and the counter of the poll replies sent, which rolls over at 9999.
+ * See https://art-net.org.uk/downloads/art-net.pdf, ArtPollReply NodeReport and Table 3
+ */
+export function formatNodeReport(counter: number): string {
+  const count = String(counter % NODE_REPORT_COUNTER_MAX).padStart(4, "0");
+  return `#0001 [${count}] Power On Tests successful`;
 }
 
 /**
@@ -171,7 +205,7 @@ export function buildPollRepliesFor(
   node: NodeDescription,
   sender: string,
   iface?: string,
-): IArtNetMessage[] {
+): IPollReplyMessage[] {
   const networkInterface = findReceivingInterface(
     getNetworkInterfaces(iface),
     sender,
