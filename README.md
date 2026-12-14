@@ -79,11 +79,18 @@ await artnet.trigger(1, 3);
 await artnet.trigger(0x6a6b, 71, 2);
 ```
 
-This library throttles the maximum send rate to ~40Hz per universe. Unchanged data is refreshed every ~4s.
+This library throttles the maximum send rate to ~40Hz per universe. Unchanged data is refreshed every ~4s. The DMX packets of each universe are numbered from 1 to 255 (the `sequence` field), so that the receivers can put them back in order.
+
+To output several universes at the same time on the nodes supporting it, send an ArtSync packet once the values of all the universes are set:
+
+```typescript
+await Promise.all([artnet.set(0, 0, 255), artnet.set(1, 0, 255)]);
+await artnet.sync();
+```
 
 #### Receiving messages
 
-Call `open()` to listen to the Art-Net messages on the network. Once opened, the `ArtNet` instance also replies to the `POLL` messages with a `POLL_REPLY` for each IPv4 interface.
+Call `open()` to listen to the Art-Net messages on the network. Once opened, the `ArtNet` instance also replies to the `POLL` messages with `POLL_REPLY` messages, sent to the machine which sent the poll only (Art-Net 4 forbids to broadcast them). The reply describes the network interface which received the poll: the one whose sub-network contains the sender address, or the `iface` one when given. When no sub-network matches (e.g. a routed controller), the first external IPv4 interface is used. The replies declare the universes sent by `set()` as input ports: 4 universes of the same Net and Sub-Net per reply, with an additional reply for the next ones.
 
 ```typescript
 import { ArtNet } from "@vtabary/artnet";
@@ -134,7 +141,7 @@ artnet.events.on("error", (error) => {
 
 #### Options
 
-- `host`: the destination address (Default `"255.255.255.255"`)
+- `host`: the destination address of the sent messages, the received messages are not filtered by it (Default `"255.255.255.255"`)
 - `port`: the destination and listening port (Default `6454`)
 - `refresh`: millisecond interval for sending unchanged data to the Art-Net node (Default `4000`)
 - `iface`: optional IP address to bind the UDP sockets to a specific network interface
@@ -173,6 +180,10 @@ Defaults:
 
 `trigger`s are NEVER throttled, as they are time sensitive. They are always sent immediately upon processing.
 
+##### **sync( )**
+
+Sends an ArtSync packet to the host. The nodes in synchronous mode output the DMX data received since the previous ArtSync at the same time. Call it once the `set()` promises have resolved: a value changed during the throttling (less than 25ms after the previous send of its universe) is sent later, after the ArtSync. Returns a promise.
+
 ##### **open( )**
 
 Listens to the Art-Net messages and replies to the polls. Returns a promise.
@@ -183,7 +194,7 @@ Closes the connections and stops the refresh intervals. Returns a promise.
 
 ##### **setHost(** _string_ **host** **)**
 
-Changes the Art-Net hostname/address after initialization.
+Changes the destination of the sent messages after initialization. The received messages are not filtered by the host.
 
 ##### **setPort(** _number_ **port** **)**
 
@@ -221,7 +232,7 @@ await socket.send({
 await socket.close();
 ```
 
-When the host is not a broadcast address, the messages from the other hosts are ignored. The packets that are not supported (see below) are ignored too. The socket errors once listening, and the received packets that can't be read, are emitted on the `error` event, only when a listener is registered: `socket.events.on("error", (error) => { ... })`.
+All the Art-Net messages received are emitted, whatever their source: the host is only the destination of the sent messages. To keep only the messages of some machines, filter them with `rinfo.address`. The packets that are not supported (see below) are ignored. The socket errors once listening, and the received packets that can't be read, are emitted on the `error` event, only when a listener is registered: `socket.events.on("error", (error) => { ... })`.
 
 # Warning
 

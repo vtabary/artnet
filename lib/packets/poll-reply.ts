@@ -89,6 +89,7 @@ export function buildContent(data: IPollReply): number[] {
     refreshRate.high,
     refreshRate.low,
     data.backgroundQueuePolicy ?? 0,
+    ...new Array<number>(10).fill(0), // Filler, the packet is 239 bytes long
   ];
 }
 

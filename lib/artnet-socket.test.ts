@@ -259,27 +259,21 @@ describe("ArtNetSocket", () => {
       expect(() => call[1](new Error("EACCES"))).not.toThrow();
     });
 
-    it("should ignore the messages from an other host in unicast", async () => {
+    it("should receive the messages of the other hosts in unicast", async () => {
+      // e.g. the poll of a controller, while driving the node 10.0.0.3
       const socket = new ArtNetSocket({ host: "10.0.0.3" });
       const onMessage = jest.fn();
       socket.events.on("message", onMessage);
       const handler = await listen(socket);
 
-      handler(Buffer.from(buildPacket({ type: OP_CODES.SYNC })), RINFO);
+      const packet = buildPacket({ type: OP_CODES.SYNC });
+      handler(Buffer.from(packet), RINFO);
 
-      expect(onMessage).not.toHaveBeenCalled();
-    });
-
-    it("should use the host changed after listening to filter the messages", async () => {
-      const socket = new ArtNetSocket({ host: "10.0.0.3" });
-      const onMessage = jest.fn();
-      socket.events.on("message", onMessage);
-      const handler = await listen(socket);
-
-      socket.setHost("10.0.0.2");
-      handler(Buffer.from(buildPacket({ type: OP_CODES.SYNC })), RINFO);
-
-      expect(onMessage).toHaveBeenCalledTimes(1);
+      expect(onMessage).toHaveBeenCalledWith(
+        { type: OP_CODES.SYNC, protocol: 14 },
+        packet,
+        RINFO,
+      );
     });
   });
 

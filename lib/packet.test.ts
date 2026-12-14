@@ -61,6 +61,19 @@ describe("packet", () => {
       expect(parsePacket(packet)).toMatchObject({ numPorts: 4 });
     });
 
+    it("should end the POLL_REPLY with the filler, 239 bytes long", () => {
+      const packet = buildPacket(POLL_REPLY);
+
+      expect(packet.length).toBe(239);
+      expect(packet.slice(229)).toEqual(new Array(10).fill(0));
+    });
+
+    it("should end the DATA_REQUEST with the spare bytes, 40 bytes long", () => {
+      expect(
+        buildPacket({ type: OP_CODES.DATA_REQUEST, request: 1 }).length,
+      ).toBe(40);
+    });
+
     it("should send a 512 bytes TRIGGER payload", () => {
       const packet = buildPacket({
         type: OP_CODES.TRIGGER,

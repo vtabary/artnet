@@ -1,9 +1,9 @@
 import EventEmitter from "node:events";
-import os from "node:os";
 import { ArtNetSocket } from "./artnet-socket.js";
 import { DEVICE_STYLE, OP_CODES, type IArtNetMessage } from "./definitions.js";
 import type { CustomEvent } from "./event-handler.js";
 import type { IDmx } from "./packets/dmx.js";
+import { buildPollRepliesFor } from "./poll-replies.js";
 import { splitInt16 } from "./utils/int16.js";
 export class DMXEvent extends Event implements CustomEvent<"dmx"> {
   private readonly _values: number[];
@@ -18,21 +18,6 @@ export class DMXEvent extends Event implements CustomEvent<"dmx"> {
   public get values(): number[] {
     return this._values;
   }
-}
-
-function getMacAndIps(): { ip: string; mac: string }[] {
-  const interfaces = os.networkInterfaces();
-  const addresses: { ip: string; mac: string }[] = [];
-
-  for (const k in interfaces) {
-    interfaces[k]?.forEach((address) => {
-      if (address.family === "IPv4") {
-        addresses.push({ ip: address.address, mac: address.mac });
-      }
-    });
-  }
-
-  return addresses;
 }
 
 export class ArtNet {
@@ -57,6 +42,14 @@ export class ArtNet {
    * The reference to the timeout of a poll reply
    */
   private pollReplyTimeout: NodeJS.Timeout | null = null;
+  /**
+   * The sequence number of the last DMX packet sent, for each universe: from 1 to 255
+   */
+  private sequence: number[] = [];
+  /**
+   * The network interface to use, all the interfaces when empty
+   */
+  private readonly iface: string;
   /**
    * Boolean flag indicating if data should be sent after sendThrottle timeout
    */
@@ -95,6 +88,7 @@ export class ArtNet {
 
   constructor(options: {
     /**
+     * The destination of the sent messages. It does not filter the received messages.
      * @default "255.255.255.255"
      */
     host?: string;
@@ -137,10 +131,11 @@ export class ArtNet {
      */
     deviceStyle?: DEVICE_STYLE;
   }) {
+    this.iface = options.iface ?? "";
     this.socket = new ArtNetSocket({
       host: options.host ?? "255.255.255.255",
       port: options.port ?? 6454,
-      iface: options.iface ?? "",
+      iface: this.iface,
     });
 
     this.refresh = options.refresh ?? 4000;
@@ -152,9 +147,11 @@ export class ArtNet {
 
     // Registered once, so that opening the connection again does not duplicate the events
     const socketEvents = this.socket.events;
-    socketEvents.on("message", (message: IArtNetMessage, packet: number[]) => {
+    socketEvents.on("message", (message, packet, rinfo) => {
       // A failing poll reply must not end as an unhandled rejection
-      this.onMessage(message, packet).catch((e) => this.emitError(e));
+      this.onMessage(message, packet, rinfo?.address).catch((e) =>
+        this.emitError(e),
+      );
     });
     socketEvents.on("error", (e) => this.emitError(e));
   }
@@ -184,10 +181,14 @@ export class ArtNet {
     await this.socket.listen();
   }
 
-  private async onMessage(message: IArtNetMessage, packet: number[]) {
+  private async onMessage(
+    message: IArtNetMessage,
+    packet: number[],
+    sender?: string,
+  ) {
     switch (message.type) {
       case OP_CODES.POLL:
-        await this.onPoll();
+        await this.onPoll(sender);
         break;
       case OP_CODES.DMX:
         this.eventEmitter.emit("dmx", message);
@@ -198,56 +199,40 @@ export class ArtNet {
   }
 
   /**
-   * See http://www.artisticlicence.com/WebSiteMaster/User%20Guides/art-net.pdf page 25
+   * Replies to a poll, from the interface which received it (or the iface option), with poll replies
+   * describing the universes sent as input ports.
+   * The replies are sent to the sender of the poll only: ArtPollReply must not be broadcast (Art-Net 4).
+   * See https://art-net.org.uk/downloads/art-net.pdf, ArtPoll and ArtPollReply
    */
-  private async onPoll(): Promise<void> {
-    await Promise.all(
-      getMacAndIps().map((address) => {
-        const ip = address.ip.split(".").map(Number) as [
-          number,
-          number,
-          number,
-          number,
-        ];
-        // MAC address bytes are written in hexadecimal
-        const mac = address.mac.split(":").map((b) => parseInt(b, 16)) as [
-          number,
-          number,
-          number,
-          number,
-          number,
-          number,
-        ];
+  private async onPoll(sender?: string): Promise<void> {
+    if (!sender) return;
 
-        return this.socket.send({
-          type: OP_CODES.POLL_REPLY,
-          ipAddress: [ip[0], ip[1], ip[2], ip[3]],
-          port: 0x1936,
+    const universes: number[] = [];
+    this.data.forEach((_, universe) => universes.push(universe));
 
-          versionInfo: 0,
-          netSwitch: 0,
-          subSwitch: 0,
-          oem: 0,
-          ubeaVersion: 0,
-          status1: 0,
-          estaManufacturer: 0,
-          shortNodeName: this.shortNodeName,
-          longNodeName: this.nodeName,
-          nodeReport: "",
-          numPorts: 0,
-          portTypes: [0, 0, 0, 0],
-          goodInput: [0, 0, 0, 0],
-          goodOutputA: [0, 0, 0, 0],
-          swIn: [0, 0, 0, 0],
-          swOut: [0, 0, 0, 0],
-          sACNPriority: 0,
-          swMacro: 0,
-          swRemote: 0,
-          deviceStyle: this.deviceStyle,
-          macAddress: [mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]],
-        });
-      }),
+    const replies = buildPollRepliesFor(
+      {
+        shortNodeName: this.shortNodeName,
+        nodeName: this.nodeName,
+        deviceStyle: this.deviceStyle,
+        universes,
+      },
+      sender,
+      this.iface,
     );
+
+    await Promise.all(
+      replies.map((reply) => this.socket.send(reply, { host: sender })),
+    );
+  }
+
+  /**
+   * Sends an ArtSync packet, so that the nodes in synchronous mode output the DMX data received since the previous ArtSync at the same time.
+   * Call it once the `set()` promises of all the universes have resolved.
+   * See https://art-net.org.uk/downloads/art-net.pdf, ArtSync
+   */
+  public async sync(): Promise<void> {
+    await this.socket.send({ type: OP_CODES.SYNC });
   }
 
   /**
@@ -420,7 +405,7 @@ export class ArtNet {
   }
 
   /**
-   * Change the Art-Net hostname/address after initialization
+   * Change the default destination of the sent messages after initialization
    */
   public setHost(host: string): void {
     this.socket.setHost(host);
@@ -465,9 +450,12 @@ export class ArtNet {
     const universeData = this.data[universe] ?? new Array(512).fill(0);
 
     const { low: subUni, high: net } = splitInt16(universe);
+    // From 1 to 255, 0 means that the sequence is disabled
+    const sequence = ((this.sequence[universe] ?? 0) % 255) + 1;
+    this.sequence[universe] = sequence;
     const message: IDmx = {
       data: universeData.slice(0, length),
-      sequence: 0,
+      sequence,
       physical: 0,
       subUni,
       net,
@@ -512,6 +500,7 @@ export class ArtNet {
     }
 
     this.sendDelayed = [];
+    this.sequence = [];
     this.dataChanged = [];
     this.data = [];
   }

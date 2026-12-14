@@ -67,6 +67,7 @@ describe("ArtNet errors", () => {
       "message",
       { type: OP_CODES.POLL, flags: 0, diagPriority: 0x10 },
       [],
+      { address: "10.0.0.50", family: "IPv4", port: 6454, size: 0 },
     );
     for (let i = 0; i < 10; i++) await Promise.resolve();
 

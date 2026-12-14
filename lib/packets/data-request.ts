@@ -26,6 +26,7 @@ export function buildContent(data: IDataRequest): number[] {
     oem.low, // Oem Low
     request.high, // Request high
     request.low, // Request low
+    ...new Array<number>(22).fill(0), // Spare, the packet is 40 bytes long
   ];
 }
 

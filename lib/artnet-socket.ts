@@ -41,7 +41,7 @@ export class ArtNetSocket {
 
   constructor(options: {
     /**
-     * The address when message are sent.
+     * The default destination of the sent messages. It does not filter the received messages.
      * 255.255.255.255 means broadcasting on all interface
      * @default "127.0.0.1"
      */
@@ -106,14 +106,10 @@ export class ArtNetSocket {
     const socket = await this.bind(this.port, this.iface);
     this.socketListener = socket;
 
+    // All the Art-Net messages are received, whatever their source: the host is only the default destination of the sent messages.
+    // E.g. a node driven in unicast must still receive the polls of the other controllers.
+    // The source of a message is given by rinfo.address, to filter them if needed.
     socket.on("message", (message, rinfo) => {
-      // The host may have been changed with #setHost since the listening started
-      const isBroadcast =
-        this.host === "255.255.255.255" || this.host.endsWith(".255");
-
-      // Ignore packets from an other source in unicast
-      if (!isBroadcast && rinfo.address !== this.host) return;
-
       let parsed: IArtNetMessage;
       try {
         parsed = parsePacket(Array.from(message));
@@ -170,7 +166,7 @@ export class ArtNetSocket {
   }
 
   /**
-   * Change the Art-Net hostname/address after initialization
+   * Change the default destination of the sent messages after initialization
    */
   public setHost(host: string): void {
     this.host = host;
@@ -196,9 +192,13 @@ export class ArtNetSocket {
   }
 
   /**
-   * If refresh is set to true all 512 channels will be sent, otherwise from channel 1 to the last changed channel
+   * Sends a message to the host and port of the socket, or to the given destination
+   * @returns the number of bytes sent
    */
-  public async send(message: IArtNetMessage): Promise<number> {
+  public async send(
+    message: IArtNetMessage,
+    destination: { host?: string; port?: number } = {},
+  ): Promise<number> {
     // Share the same pending promise between concurrent calls to create only one socket.
     // The socket is bound on the interface (if any), not on the destination host.
     if (!this.socketSender) {
@@ -217,13 +217,20 @@ export class ArtNetSocket {
     const buf = Buffer.from(buildPacket(message));
 
     return new Promise((resolve, reject) =>
-      socket.send(buf, 0, buf.length, this.port, this.host, (err, bytes) => {
-        if (err) {
-          reject(err);
-        } else {
-          resolve(bytes);
-        }
-      }),
+      socket.send(
+        buf,
+        0,
+        buf.length,
+        destination.port ?? this.port,
+        destination.host ?? this.host,
+        (err, bytes) => {
+          if (err) {
+            reject(err);
+          } else {
+            resolve(bytes);
+          }
+        },
+      ),
     );
   }
 }
