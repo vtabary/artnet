@@ -7,12 +7,21 @@
 #
 # The publication is done in this workflow because a release created with the GITHUB_TOKEN
 # does not trigger the other workflows.
+#
+# To publish again an existing tag (e.g. after a failed publication), run this workflow manually
+# from the Actions tab with the tag to publish: the current version of this workflow is used.
 
 name: Release
 
 on:
   push:
     branches: [master]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to publish, e.g. v3.2.0"
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -23,6 +32,7 @@ concurrency:
 
 jobs:
   release-please:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -36,8 +46,15 @@ jobs:
 
   pack:
     needs: release-please
-    if: needs.release-please.outputs.release_created == 'true'
+    # always() is required to run this job when release-please is skipped (manual run)
+    if: >-
+      always() && (
+        github.event_name == 'workflow_dispatch' ||
+        needs.release-please.outputs.release_created == 'true'
+      )
     runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || needs.release-please.outputs.tag_name }}
     outputs:
       version: ${{ steps.version.outputs.version }}
       dist-tag: ${{ steps.version.outputs.dist-tag }}
@@ -45,7 +62,7 @@ jobs:
     steps:
       - uses: actions/checkout@v6
         with:
-          ref: ${{ needs.release-please.outputs.tag_name }}
+          ref: refs/tags/${{ env.TAG }}
       - uses: actions/setup-node@v6
         with:
           node-version: 24
@@ -55,8 +72,6 @@ jobs:
       - run: npm test
       - name: Check that the tag matches the package version
         id: version
-        env:
-          TAG: ${{ needs.release-please.outputs.tag_name }}
         run: |
           VERSION=$(node -p "require('./package.json').version")
           if [ "v$VERSION" != "$TAG" ]; then
@@ -89,12 +104,12 @@ jobs:
       contents: read
       id-token: write # Trusted publishing (OIDC) and provenance
     steps:
+      # No registry-url: the authentication is done by trusted publishing (OIDC) only,
+      # without the placeholder token written by setup-node in the .npmrc file.
+      # Node 24 provides npm >= 11.5.1, required by trusted publishing.
       - uses: actions/setup-node@v6
         with:
           node-version: 24
-          registry-url: https://registry.npmjs.org/
-      # Trusted publishing requires npm 11.5.1 or later
-      - run: npm install -g npm@^11.5.1
       - uses: actions/download-artifact@v8
         with:
           name: package
@@ -109,7 +124,8 @@ jobs:
             echo "::notice::@vtabary/artnet@$VERSION is already published on npm"
             exit 0
           fi
-          npm publish "./$FILENAME" --tag "$DIST_TAG" --access public
+          # Requires "Allow npm publish" in the trusted publisher settings on npmjs.com
+          npm publish "./$FILENAME" --tag "$DIST_TAG"
 
   publish-gpr:
     needs: pack
