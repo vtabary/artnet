@@ -156,8 +156,16 @@ artnet.events.on("error", (error) => {
 
 ##### **set(** [ [ _uint15_ **universe** , ] _uint9_ **channel** , ] _array[uint8 | null]_ **values** **)**
 
+##### **set(** { _uint15_ **universe**? , _uint9_ **channel**? , _uint8 | array[uint8 | null]_ **values** } **)**
+
 Every parameter except the value(s) is optional. If you supply a universe you need to supply the channel also.
 Defaults: universe = 0, channel = 0
+
+The object form names the parameters, so that a universe can be given without channel:
+
+```typescript
+await artnet.set({ universe: 2, values: [255, 127] });
+```
 
 Nothing is sent when no value changed. The channels out of the universe (above 511) are ignored.
 
@@ -169,9 +177,11 @@ Sets the values of a universe starting from the channel 0.
 
 ##### **trigger(** [ [ _uint16_ **oem** , ] _uint8_ **subkey** , ] _uint8_ **key** **)**
 
+##### **trigger(** { _uint16_ **oem**? , _uint8_ **subKey**? , _uint8_ **key** } **)**
+
 Sends an Art-Net ArtTrigger packet. ArtTriggers are typically device specific and perform functions like starting and stopping shows.
 
-Every parameter except the `key` is optional. If you supply an `oem`, you need to supply a `subkey` also.
+Every parameter except the `key` is optional. If you supply an `oem`, you need to supply a `subkey` also, unless you use the object form: `trigger({ oem: 0x6a6b, key: 2 })`.
 
 Defaults:
 

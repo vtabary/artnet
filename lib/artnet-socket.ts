@@ -57,7 +57,6 @@ export class ArtNetSocket {
      */
     iface?: string;
   }) {
-    /* eslint-disable no-multi-spaces */
     this.host = options.host ?? "127.0.0.1";
     this.iface = options.iface;
     this.port = options.port ?? 6454;
@@ -141,7 +140,7 @@ export class ArtNetSocket {
     if (!this.socketListener) {
       return;
     }
-    let socket = this.socketListener;
+    const socket = this.socketListener;
     await new Promise((resolve) => socket.close(() => resolve(undefined)));
     this.socketListener = null;
   }
@@ -192,12 +191,12 @@ export class ArtNetSocket {
   }
 
   /**
-   * Sends a message to the host and port of the socket, or to the given destination
+   * Sends a message to the host and port of the socket, or to the given destination (e.g. the sender of a received message)
    * @returns the number of bytes sent
    */
   public async send(
     message: IArtNetMessage,
-    destination: { host?: string; port?: number } = {},
+    destination: { address?: string; port?: number } = {},
   ): Promise<number> {
     // Share the same pending promise between concurrent calls to create only one socket.
     // The socket is bound on the interface (if any), not on the destination host.
@@ -222,7 +221,7 @@ export class ArtNetSocket {
         0,
         buf.length,
         destination.port ?? this.port,
-        destination.host ?? this.host,
+        destination.address ?? this.host,
         (err, bytes) => {
           if (err) {
             reject(err);

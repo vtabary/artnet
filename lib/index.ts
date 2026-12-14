@@ -1,5 +1,12 @@
 export { ArtNetSocket } from "./artnet-socket.js";
 export { ArtNet } from "./artnet.js";
+export type { ArtNetEvents, ArtNetOptions } from "./artnet.js";
+export type { ArtNetSocketEvents } from "./artnet-socket.js";
+export type {
+  DmxValues,
+  SetOptions,
+  TriggerOptions,
+} from "./artnet-arguments.js";
 export { DEVICE_STYLE, OP_CODES } from "./definitions.js";
 export { ADDRESS_COMMAND } from "./packets/address.js";
 export { MalformedPacketError } from "./packets/errors.js";

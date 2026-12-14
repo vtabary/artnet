@@ -1,145 +1,107 @@
 import EventEmitter from "node:events";
+import {
+  parseSetArguments,
+  parseTriggerArguments,
+  type SetArguments,
+  type TriggerArguments,
+} from "./artnet-arguments.js";
 import { ArtNetSocket } from "./artnet-socket.js";
 import { DEVICE_STYLE, OP_CODES, type IArtNetMessage } from "./definitions.js";
-import type { CustomEvent } from "./event-handler.js";
+import { DmxSender } from "./dmx-sender.js";
 import type { IDmx } from "./packets/dmx.js";
 import { buildPollRepliesFor } from "./poll-replies.js";
-import { splitInt16 } from "./utils/int16.js";
-export class DMXEvent extends Event implements CustomEvent<"dmx"> {
-  private readonly _values: number[];
 
-  public readonly type = "dmx";
-
-  constructor(values: number[]) {
-    super("dmx");
-    this._values = values;
-  }
-
-  public get values(): number[] {
-    return this._values;
-  }
-}
-
-export class ArtNet {
+export interface ArtNetOptions {
   /**
-   * Index of the following arrays is the universe
+   * The destination of the sent messages. It does not filter the received messages.
+   * @default "255.255.255.255"
    */
-  private data: number[][] = []; // The 512 dmx channels
+  host?: string;
   /**
-   * The intervals for the 4sec refresh
+   * @default 6454
    */
-  private interval: NodeJS.Timeout[] = [];
+  port?: number;
   /**
    * millisecond interval for sending unchanged data to the Art-Net node.
    * @default 4000
    */
-  private readonly refresh: number;
+  refresh?: number;
   /**
-   * The timeouts
+   * optional string IP address
+   * bind udp socket to specific network interface
    */
-  private sendThrottle: (NodeJS.Timeout | null)[] = [];
-  /**
-   * The reference to the timeout of a poll reply
-   */
-  private pollReplyTimeout: NodeJS.Timeout | null = null;
-  /**
-   * The sequence number of the last DMX packet sent, for each universe: from 1 to 255
-   */
-  private sequence: number[] = [];
-  /**
-   * The network interface to use, all the interfaces when empty
-   */
-  private readonly iface: string;
-  /**
-   * Boolean flag indicating if data should be sent after sendThrottle timeout
-   */
-  private sendDelayed: boolean[] = [];
-  /**
-   * The highest channel number that had a change. mind that channel counting starts at 1!
-   */
-  private dataChanged: number[] = [];
+  iface?: string;
   /**
    * sends always the full DMX universe instead of only changed values.
    * @default false
    */
-  private readonly sendAll: boolean;
+  sendAll?: boolean;
   /**
+   * The long name for the current node to reply to the poll message
+   * 63 ASCII characters maximum
    * @default "Art Net device"
    */
-  private readonly nodeName: string;
+  nodeName?: string;
   /**
+   * The short name for the current node to reply to the poll message
+   * 17 ASCII characters maximum
    * @default "ArtNet device"
    */
-  private readonly shortNodeName: string;
+  shortNodeName?: string;
   /**
+   * @deprecated use the deviceStyle option instead.
+   * The style of the device defined in https://art-net.org.uk/downloads/art-net.pdf page 24
+   */
+  DEVICE_STYLE?: DEVICE_STYLE;
+  /**
+   * The style of the device defined in https://art-net.org.uk/downloads/art-net.pdf page 24
    * @default DEVICE_STYLE.NODE
    */
-  private readonly deviceStyle: DEVICE_STYLE;
+  deviceStyle?: DEVICE_STYLE;
+}
+
+export type ArtNetEvents = {
   /**
-   * Events managers
+   * Every DMX message received
    */
-  private readonly eventEmitter = new EventEmitter<{
-    dmx: [message: IArtNetMessage];
-    message: [message: IArtNetMessage, packet: number[]];
-    error: [error: Error];
-  }>();
+  dmx: [message: IDmx & { type: OP_CODES.DMX }];
+  /**
+   * Every message received, parsed, with the raw packet
+   */
+  message: [message: IArtNetMessage, packet: number[]];
+  /**
+   * The errors which can't be returned to the caller: socket errors, unreadable packets,
+   * failing poll replies and failing background sends (refresh, throttling).
+   * Only emitted when a listener is registered, so that an unhandled "error" event does not crash the process.
+   */
+  error: [error: Error];
+};
 
+export class ArtNet {
   private readonly socket: ArtNetSocket;
+  private readonly dmx: DmxSender;
+  private readonly eventEmitter = new EventEmitter<ArtNetEvents>();
+  /**
+   * The network interface to use, all the interfaces when empty
+   */
+  private readonly iface: string;
+  private readonly nodeName: string;
+  private readonly shortNodeName: string;
+  private readonly deviceStyle: DEVICE_STYLE;
 
-  constructor(options: {
-    /**
-     * The destination of the sent messages. It does not filter the received messages.
-     * @default "255.255.255.255"
-     */
-    host?: string;
-    /**
-     * @default 6454
-     */
-    port?: number;
-    /**
-     * millisecond interval for sending unchanged data to the Art-Net node.
-     * @default 4000
-     */
-    refresh?: number;
-    /**
-     * optional string IP address
-     * bind udp socket to specific network interface
-     */
-    iface?: string;
-    /**
-     * sends always the full DMX universe instead of only changed values.
-     * @default false
-     */
-    sendAll?: boolean;
-    /**
-     * The long name for the current node to reply to the poll message
-     * 63 ASCII characters maximum
-     */
-    nodeName?: string;
-    /**
-     * The short name for the current node to reply to the poll message
-     * 17 ASCII characters maximum
-     */
-    shortNodeName?: string;
-    /**
-     * @deprecated use the deviceStyle option instead.
-     * The style of the device defined in https://art-net.org.uk/downloads/art-net.pdf page 24
-     */
-    DEVICE_STYLE?: DEVICE_STYLE;
-    /**
-     * The style of the device defined in https://art-net.org.uk/downloads/art-net.pdf page 24
-     */
-    deviceStyle?: DEVICE_STYLE;
-  }) {
+  constructor(options: ArtNetOptions) {
     this.iface = options.iface ?? "";
     this.socket = new ArtNetSocket({
       host: options.host ?? "255.255.255.255",
       port: options.port ?? 6454,
       iface: this.iface,
     });
-
-    this.refresh = options.refresh ?? 4000;
-    this.sendAll = options.sendAll ?? false;
+    this.dmx = new DmxSender({
+      refresh: options.refresh ?? 4000,
+      sendAll: options.sendAll ?? false,
+      send: (message) => this.socket.send(message),
+      onError: (e) => this.emitError(e),
+    });
     this.nodeName = options.nodeName ?? "Art Net device";
     this.shortNodeName = options.shortNodeName ?? "ArtNet device";
     this.deviceStyle =
@@ -156,16 +118,7 @@ export class ArtNet {
     socketEvents.on("error", (e) => this.emitError(e));
   }
 
-  /**
-   * The "error" event receives the errors which can't be returned to the caller:
-   * socket errors, unreadable packets, failing poll replies and failing background sends (refresh, throttling).
-   * It is only emitted when a listener is registered, so that an unhandled "error" event does not crash the process.
-   */
-  public get events(): EventEmitter<{
-    dmx: [message: IDmx];
-    message: [message: IArtNetMessage, packet: number[]];
-    error: [error: Error];
-  }> {
+  public get events(): EventEmitter<ArtNetEvents> {
     return this.eventEmitter;
   }
 
@@ -177,6 +130,9 @@ export class ArtNet {
     );
   }
 
+  /**
+   * Listens to the Art-Net messages and replies to the polls
+   */
   public async open(): Promise<void> {
     await this.socket.listen();
   }
@@ -185,7 +141,7 @@ export class ArtNet {
     message: IArtNetMessage,
     packet: number[],
     sender?: string,
-  ) {
+  ): Promise<void> {
     switch (message.type) {
       case OP_CODES.POLL:
         await this.onPoll(sender);
@@ -207,22 +163,19 @@ export class ArtNet {
   private async onPoll(sender?: string): Promise<void> {
     if (!sender) return;
 
-    const universes: number[] = [];
-    this.data.forEach((_, universe) => universes.push(universe));
-
     const replies = buildPollRepliesFor(
       {
         shortNodeName: this.shortNodeName,
         nodeName: this.nodeName,
         deviceStyle: this.deviceStyle,
-        universes,
+        universes: this.dmx.universes,
       },
       sender,
       this.iface,
     );
 
     await Promise.all(
-      replies.map((reply) => this.socket.send(reply, { host: sender })),
+      replies.map((reply) => this.socket.send(reply, { address: sender })),
     );
   }
 
@@ -236,51 +189,17 @@ export class ArtNet {
   }
 
   /**
-   * Every parameter except the value(s) is optional. If you supply a universe you need to supply the channel also. Defaults: universe = 0, channel = 0
+   * Sets one or several channel values, and sends a packet to the network when something changed.
+   * Accepts `set({ universe, channel, values })`, or the positional forms `set(values)`, `set(channel, values)`
+   * and `set(universe, channel, values)`. Defaults: universe = 0, channel = 0.
    * In an array, a `null` value keeps the matching channel unchanged.
-   * Nothing is sent when no value changed.
    * Resolves to `false` when called without any argument, `true` otherwise.
    */
-  public async set(values: number | (number | null)[]): Promise<boolean>;
-  public async set(
-    channel: number,
-    values: number | (number | null)[],
-  ): Promise<boolean>;
-  public async set(
-    universe: number,
-    channel: number,
-    values: number | (number | null)[],
-  ): Promise<boolean>;
-  public async set(
-    arg1: number | (number | null)[],
-    ...args: (number | (number | null)[])[]
-  ): Promise<boolean> {
-    let universe: number;
-    let channel: number;
-    let value: number | (number | null)[];
+  public async set(...args: SetArguments): Promise<boolean> {
+    const parsed = parseSetArguments(args);
+    if (!parsed) return false;
 
-    if (arguments.length === 3) {
-      universe = arguments[0];
-      channel = arguments[1];
-      value = arguments[2];
-    } else if (arguments.length === 2) {
-      channel = arguments[0];
-      value = arguments[1];
-    } else if (arguments.length === 1) {
-      channel = 0;
-      value = arguments[0];
-    } else {
-      return false;
-    }
-
-    universe ??= 0;
-
-    await this.setValues(
-      universe,
-      channel,
-      typeof value === "object" ? value : [value],
-    );
-
+    await this.dmx.setValues(parsed.universe, parsed.channel, parsed.values);
     return true;
   }
 
@@ -291,107 +210,25 @@ export class ArtNet {
     universe: number,
     values: (number | null)[],
   ): Promise<void> {
-    await this.setValues(universe, 0, values);
+    await this.dmx.setValues(universe, 0, values);
   }
 
   /**
-   * Set the values starting from the given channel and send a packet to the network if something changed
-   */
-  private async setValues(
-    universe: number,
-    channel: number,
-    values: (number | null)[],
-  ): Promise<void> {
-    const universeData = this.data[universe] ?? new Array(512).fill(0);
-    this.data[universe] = universeData;
-
-    this.dataChanged[universe] ??= 0;
-
-    values.forEach((val, i) => {
-      this.setDataChanged(universeData, universe, channel + i, val);
-    });
-
-    if (this.dataChanged[universe]) {
-      await this.send(universe);
-    }
-  }
-
-  private setDataChanged(
-    universeData: (number | null)[],
-    universe: number,
-    channel: number,
-    value: number | null,
-  ): void {
-    // A DMX universe only has 512 channels
-    if (!Number.isInteger(channel) || channel < 0 || channel >= 512) {
-      return;
-    }
-
-    if (typeof value === "number" && universeData[channel] !== value) {
-      universeData[channel] = value ?? 0;
-      // dataChanged stores the number of channels to send, i.e. the highest changed index + 1
-      if (
-        !this.dataChanged[universe] ||
-        channel + 1 > this.dataChanged[universe]
-      ) {
-        this.dataChanged[universe] = channel + 1;
-      }
-    }
-  }
-
-  /**
-   * Sends an ArtNet ArtTrigger packet. ArtTriggers are typically device specific and perform functions like starting and stopping shows.
-   * Every parameter except the key is optional. If you supply an oem, you need to supply a subkey also.
+   * Sends an ArtTrigger packet. ArtTriggers are typically device specific and perform functions like starting and stopping shows.
+   * Accepts `trigger({ oem, subKey, key })`, or the positional forms `trigger(key)`, `trigger(subKey, key)`
+   * and `trigger(oem, subKey, key)`. Defaults: oem = 0xFFFF (all the devices), subKey = 0.
    * Triggers are NEVER throttled, as they are time sensitive. They are always sent immediately upon processing.
-   * @param oem uint15
-   * @param subkey uint9
-   * @param  key uint8
+   * Resolves to `false` when called without any argument, `true` otherwise.
    */
-  public async trigger(key: number): Promise<boolean>;
-  public async trigger(subkey: number, key: number): Promise<boolean>;
-  public async trigger(
-    oem: number,
-    subkey: number,
-    key: number,
-  ): Promise<boolean>;
-  public async trigger(
-    arg1: number,
-    arg2?: number,
-    arg3?: number,
-  ): Promise<boolean> {
-    let oem: number | undefined = undefined;
-    let subKey: number;
-    let key: number;
-
-    switch (arguments.length) {
-      case 3:
-        oem = arguments[0];
-        subKey = arguments[1];
-        key = arguments[2];
-        break;
-      case 2:
-        subKey = arguments[0];
-        key = arguments[1];
-        break;
-      case 1:
-        subKey = 0;
-        key = arguments[0];
-        break;
-      default:
-        return false;
-    }
-
-    oem = oem ?? 0xffff; // Most devices respond to "0xFFFF", which is considered a triggered broadcast.
-    key = key ?? 0xff;
+  public async trigger(...args: TriggerArguments): Promise<boolean> {
+    const parsed = parseTriggerArguments(args);
+    if (!parsed) return false;
 
     await this.socket.send({
       type: OP_CODES.TRIGGER,
-      oem,
-      key,
-      subKey,
-      data: Buffer.from(new Array<number>(512).fill(0)),
+      ...parsed,
+      data: Buffer.alloc(512),
     });
-
     return true;
   }
 
@@ -418,90 +255,10 @@ export class ArtNet {
     this.socket.setPort(port);
   }
 
-  private startRefresh(universe: number): void {
-    this.interval[universe] = setInterval(() => {
-      this.send(universe, true).catch((e) => this.emitError(e));
-    }, this.refresh);
-  }
-
   /**
-   * If refresh is set to true all 512 channels will be sent, otherwise from channel 1 to the last changed channel
+   * Stops the refresh and forgets all the values
    */
-  private async send(universe: number, refresh = false): Promise<void> {
-    if (this.sendAll) {
-      refresh = true;
-    }
-
-    if (!this.interval[universe]) {
-      this.startRefresh(universe);
-    }
-
-    if (this.sendThrottle[universe]) {
-      this.sendDelayed[universe] = true;
-      return;
-    }
-
-    this.throttleUniverse(universe);
-
-    // When nothing changed (e.g. a delayed refresh), send the full universe instead of an empty packet
-    let length = refresh ? 512 : this.dataChanged[universe] || 512;
-    // The DMX data length must be even, between 2 and 512
-    length = Math.min(512, length + (length % 2));
-    const universeData = this.data[universe] ?? new Array(512).fill(0);
-
-    const { low: subUni, high: net } = splitInt16(universe);
-    // From 1 to 255, 0 means that the sequence is disabled
-    const sequence = ((this.sequence[universe] ?? 0) % 255) + 1;
-    this.sequence[universe] = sequence;
-    const message: IDmx = {
-      data: universeData.slice(0, length),
-      sequence,
-      physical: 0,
-      subUni,
-      net,
-      universe,
-    };
-    // Reset before sending, so that changes made while sending are not lost
-    this.dataChanged[universe] = 0;
-    await this.socket.send({
-      type: OP_CODES.DMX,
-      ...message,
-    });
-  }
-
-  private throttleUniverse(universe: number): void {
-    if (this.sendThrottle[universe]) {
-      clearTimeout(this.sendThrottle[universe]);
-    }
-
-    this.sendThrottle[universe] = setTimeout(() => {
-      this.sendThrottle[universe] = null;
-      if (this.sendDelayed[universe]) {
-        this.sendDelayed[universe] = false;
-        this.send(universe).catch((e) => this.emitError(e));
-      }
-    }, 25);
-  }
-
   public clear(): void {
-    this.interval.forEach((interval) => {
-      clearInterval(interval);
-    });
-    this.interval = [];
-
-    this.sendThrottle.forEach((interval) => {
-      if (interval) clearTimeout(interval);
-    });
-    this.sendThrottle = [];
-
-    if (this.pollReplyTimeout) {
-      clearTimeout(this.pollReplyTimeout);
-      this.pollReplyTimeout = null;
-    }
-
-    this.sendDelayed = [];
-    this.sequence = [];
-    this.dataChanged = [];
-    this.data = [];
+    this.dmx.clear();
   }
 }

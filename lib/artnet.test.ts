@@ -97,6 +97,27 @@ describe("ArtNet", () => {
     });
   });
 
+  describe("object forms", () => {
+    it("should set the values with set({ universe, channel, values })", async () => {
+      const artnet = new ArtNet({});
+      await artnet.set({ universe: 1, channel: 2, values: [255] });
+
+      const buffer = mockSocket.send.mock.calls[0][0];
+      expect(buffer[14]).toBe(1); // Universe
+      expect([...buffer.subarray(18)]).toEqual([0, 0, 255, 0]);
+      artnet.close();
+    });
+
+    it("should send a trigger with trigger({ oem, subKey, key })", async () => {
+      const artnet = new ArtNet({});
+      await artnet.trigger({ oem: 0x6a6b, subKey: 71, key: 2 });
+
+      const buffer = mockSocket.send.mock.calls[0][0];
+      expect([...buffer.subarray(14, 18)]).toEqual([0x6a, 0x6b, 2, 71]);
+      artnet.close();
+    });
+  });
+
   describe("close()", () => {
     it("should close the socket", async () => {
       const artnet = new ArtNet({});

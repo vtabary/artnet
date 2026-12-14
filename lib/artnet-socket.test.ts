@@ -76,6 +76,23 @@ describe("ArtNetSocket", () => {
       );
     });
 
+    it("should send to the given destination instead of the host", async () => {
+      const socket = new ArtNetSocket({ host: "10.0.0.2" });
+      await socket.send(
+        { type: OP_CODES.SYNC },
+        { address: "10.0.0.50", port: 6455 },
+      );
+
+      expect(mockSocket.send).toHaveBeenCalledWith(
+        expect.any(Buffer),
+        0,
+        14,
+        6455,
+        "10.0.0.50",
+        expect.any(Function),
+      );
+    });
+
     it("should bind the sender socket on all the interfaces without iface", async () => {
       const socket = new ArtNetSocket({ host: "10.0.0.2" });
       await socket.send({ type: OP_CODES.SYNC });
