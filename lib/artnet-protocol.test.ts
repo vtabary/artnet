@@ -1,7 +1,7 @@
 import EventEmitter from "node:events";
 import os from "node:os";
 import { ArtNetSocket } from "./artnet-socket.js";
-import { ArtNet } from "./artnet.js";
+import { ArtNet, type IArtNetOptions } from "./artnet.js";
 import { OP_CODES } from "./definitions.js";
 import { useMockSocket, type MockSocket } from "./test-utils/mock-socket.js";
 
@@ -76,6 +76,7 @@ describe("ArtNet protocol", () => {
     function poll(
       sender?: string,
       message: object = { flags: 0, diagPriority: 0x10 },
+      options: IArtNetOptions = {},
     ): ArtNet {
       jest.spyOn(os, "networkInterfaces").mockReturnValue({
         lo: [
@@ -103,7 +104,7 @@ describe("ArtNet protocol", () => {
       jest
         .spyOn(ArtNetSocket.prototype, "events", "get")
         .mockReturnValue(mockEvents as never);
-      const artnet = new ArtNet({});
+      const artnet = new ArtNet(options);
 
       // The poll is emitted after the set() calls of the test
       setImmediate(() =>
@@ -119,8 +120,11 @@ describe("ArtNet protocol", () => {
       return artnet;
     }
 
+    /**
+     * The poll replies sent, once their random delay (1s at most) is over
+     */
     async function replies() {
-      await jest.advanceTimersByTimeAsync(1);
+      await jest.advanceTimersByTimeAsync(1000);
       return sent().filter(({ buffer }) => buffer[9] === 0x21);
     }
 
@@ -141,6 +145,57 @@ describe("ArtNet protocol", () => {
 
       expect(await replies()).toEqual([]);
       artnet.close();
+    });
+
+    it("should reply after a random delay of 1s at most", async () => {
+      jest.spyOn(Math, "random").mockReturnValue(0.5);
+      const artnet = poll("10.0.0.50");
+
+      await jest.advanceTimersByTimeAsync(499);
+      expect(sent()).toEqual([]);
+
+      await jest.advanceTimersByTimeAsync(1);
+      expect(sent()).toHaveLength(1);
+      artnet.close();
+    });
+
+    it("should use the pollReplyDelay option as maximum delay", async () => {
+      jest.spyOn(Math, "random").mockReturnValue(0.5);
+      const artnet = poll("10.0.0.50", undefined, { pollReplyDelay: 100 });
+
+      await jest.advanceTimersByTimeAsync(50);
+      expect(sent()).toHaveLength(1);
+      artnet.close();
+    });
+
+    it("should reply immediately with a pollReplyDelay of 0", async () => {
+      const artnet = poll("10.0.0.50", undefined, { pollReplyDelay: 0 });
+
+      // The poll is emitted by setImmediate, without timer delay
+      await jest.advanceTimersByTimeAsync(0);
+      expect(sent()).toHaveLength(1);
+      artnet.close();
+    });
+
+    it("should not delay the message event of the poll", async () => {
+      const artnet = poll("10.0.0.50");
+      const onMessage = jest.fn();
+      artnet.events.on("message", onMessage);
+
+      await jest.advanceTimersByTimeAsync(0);
+      expect(onMessage).toHaveBeenCalledTimes(1);
+      artnet.close();
+    });
+
+    it("should cancel the pending replies on close", async () => {
+      jest.spyOn(Math, "random").mockReturnValue(0.5);
+      const artnet = poll("10.0.0.50");
+      await jest.advanceTimersByTimeAsync(0);
+
+      await artnet.close();
+      await jest.advanceTimersByTimeAsync(1000);
+
+      expect(sent()).toEqual([]);
     });
 
     it("should count the replies sent in the NodeReport", async () => {

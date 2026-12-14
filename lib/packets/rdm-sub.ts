@@ -1,6 +1,10 @@
-import { MalformedPacketError } from "./errors.js";
-import { RDM_COMMAND_CLASS, RDM_VERSION, type Uid } from "./rdm-definitions.js";
 import { mergeInt16, splitInt16 } from "../utils/int16.js";
+import { MalformedPacketError } from "./errors.js";
+import {
+  RDM_COMMAND_CLASS,
+  RDM_VERSION,
+  type IUid,
+} from "./rdm-definitions.js";
 
 /**
  * Transfers the Get, Set, GetResponse and SetResponse data of several sub-devices of an RDM device.
@@ -18,7 +22,7 @@ export interface IRdmSub {
   /**
    * The UID of the target RDM device
    */
-  uid: Uid;
+  uid: IUid;
   commandClass: RDM_COMMAND_CLASS;
   /**
    * The type of parameter, as per the RDM specification
@@ -109,7 +113,7 @@ export function parseContent(packet: number[]): IRdmSub {
   return {
     protocol: mergeInt16(packet[11] ?? 0, packet[10] ?? 0),
     rdmVersion: packet[12] ?? RDM_VERSION.STANDARD,
-    uid: packet.slice(14, 20) as Uid,
+    uid: packet.slice(14, 20) as IUid,
     commandClass,
     parameterId: mergeInt16(packet[23] ?? 0, packet[22] ?? 0),
     subDevice: mergeInt16(packet[25] ?? 0, packet[24] ?? 0),

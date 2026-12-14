@@ -1,7 +1,7 @@
 /**
  * An RDM unique identifier: 2 bytes of ESTA manufacturer code and 4 bytes of device id
  */
-export type Uid = [number, number, number, number, number, number];
+export type IUid = [number, number, number, number, number, number];
 
 export const UID_LENGTH = 6;
 

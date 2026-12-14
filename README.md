@@ -90,7 +90,7 @@ await artnet.sync();
 
 #### Receiving messages
 
-Call `open()` to listen to the Art-Net messages on the network. Once opened, the `ArtNet` instance also replies to the `POLL` messages with `POLL_REPLY` messages, sent to the machine which sent the poll only (Art-Net 4 forbids to broadcast them). The reply describes the network interface which received the poll: the one whose sub-network contains the sender address, or the `iface` one when given. When no sub-network matches (e.g. a routed controller), the first external IPv4 interface is used. The replies declare the universes sent by `set()` as input ports: 4 universes of the same Net and Sub-Net per reply, with an additional reply for the next ones. In Targeted Mode, the `ArtNet` instance replies only when one of these universes is in the range of the poll. The `nodeReport` field counts the replies sent (`#0001 [0042] Power On Tests successful`).
+Call `open()` to listen to the Art-Net messages on the network. Once opened, the `ArtNet` instance also replies to the `POLL` messages with `POLL_REPLY` messages, sent to the machine which sent the poll only (Art-Net 4 forbids to broadcast them). The reply describes the network interface which received the poll: the one whose sub-network contains the sender address, or the `iface` one when given. When no sub-network matches (e.g. a routed controller), the first external IPv4 interface is used. The replies declare the universes sent by `set()` as input ports: 4 universes of the same Net and Sub-Net per reply, with an additional reply for the next ones. The replies are sent after a random delay of 1s at most (see the `pollReplyDelay` option), cancelled by `close()`. In Targeted Mode, the `ArtNet` instance replies only when one of these universes is in the range of the poll. The `nodeReport` field counts the replies sent (`#0001 [0042] Power On Tests successful`).
 
 ```typescript
 import { ArtNet } from "@vtabary/artnet";
@@ -149,6 +149,7 @@ artnet.events.on("error", (error) => {
 - `nodeName`: the long name of the node in the poll replies, 63 characters maximum (Default `"Art Net device"`)
 - `shortNodeName`: the short name of the node in the poll replies, 17 characters maximum (Default `"ArtNet device"`)
 - `deviceStyle`: the style of the device in the poll replies, one of `DEVICE_STYLE` (Default `DEVICE_STYLE.NODE`)
+- `pollReplyDelay`: the maximum delay before replying to a poll, in milliseconds. The reply is sent after a random delay up to this value, as recommended by Art-Net to avoid the bunching of the replies on large networks. `0` replies immediately (Default `1000`)
 
 #### Methods
 

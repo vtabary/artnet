@@ -69,7 +69,8 @@ describe("ArtNet errors", () => {
       [],
       { address: "10.0.0.50", family: "IPv4", port: 6454, size: 0 },
     );
-    for (let i = 0; i < 10; i++) await Promise.resolve();
+    // Let the reply be sent after its random delay
+    await jest.advanceTimersByTimeAsync(1000);
 
     expect(onError).toHaveBeenCalledWith(error);
     artnet.close();

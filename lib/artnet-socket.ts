@@ -7,7 +7,7 @@ import {
   NotImplementedPacketError,
 } from "./packets/errors.js";
 
-export type ArtNetSocketEvents = {
+export type IArtNetSocketEvents = {
   message: [
     IArtNetMessage,
     number[],
@@ -37,7 +37,7 @@ export class ArtNetSocket {
   /**
    * Events managers
    */
-  private readonly _events = new EventEmitter<ArtNetSocketEvents>();
+  private readonly _events = new EventEmitter<IArtNetSocketEvents>();
 
   constructor(options: {
     /**
@@ -62,7 +62,7 @@ export class ArtNetSocket {
     this.port = options.port ?? 6454;
   }
 
-  public get events(): EventEmitter<ArtNetSocketEvents> {
+  public get events(): EventEmitter<IArtNetSocketEvents> {
     return this._events;
   }
 

@@ -16,7 +16,7 @@ import {
   isPollTarget,
 } from "./poll-replies.js";
 
-export interface ArtNetOptions {
+export interface IArtNetOptions {
   /**
    * The destination of the sent messages. It does not filter the received messages.
    * @default "255.255.255.255"
@@ -63,9 +63,15 @@ export interface ArtNetOptions {
    * @default DEVICE_STYLE.NODE
    */
   deviceStyle?: DEVICE_STYLE;
+  /**
+   * The maximum delay before replying to a poll, in milliseconds: the reply is sent after a random delay between 0 and this value,
+   * as recommended by Art-Net so that the replies of a large network are not bunched. 0 replies immediately.
+   * @default 1000
+   */
+  pollReplyDelay?: number;
 }
 
-export type ArtNetEvents = {
+export type IArtNetEvents = {
   /**
    * Every DMX message received
    */
@@ -85,7 +91,7 @@ export type ArtNetEvents = {
 export class ArtNet {
   private readonly socket: ArtNetSocket;
   private readonly dmx: DmxSender;
-  private readonly eventEmitter = new EventEmitter<ArtNetEvents>();
+  private readonly eventEmitter = new EventEmitter<IArtNetEvents>();
   /**
    * The network interface to use, all the interfaces when empty
    */
@@ -97,8 +103,13 @@ export class ArtNet {
    * The number of poll replies sent, reported in their NodeReport
    */
   private pollReplyCounter = 0;
+  private readonly pollReplyDelay: number;
+  /**
+   * The poll replies waiting for their random delay, cancelled by clear()
+   */
+  private readonly pendingPollReplies = new Set<NodeJS.Timeout>();
 
-  constructor(options: ArtNetOptions) {
+  constructor(options: IArtNetOptions) {
     this.iface = options.iface ?? "";
     this.socket = new ArtNetSocket({
       host: options.host ?? "255.255.255.255",
@@ -115,6 +126,7 @@ export class ArtNet {
     this.shortNodeName = options.shortNodeName ?? "ArtNet device";
     this.deviceStyle =
       options.deviceStyle ?? options.DEVICE_STYLE ?? DEVICE_STYLE.NODE;
+    this.pollReplyDelay = options.pollReplyDelay ?? 1000;
 
     // Registered once, so that opening the connection again does not duplicate the events
     const socketEvents = this.socket.events;
@@ -127,7 +139,7 @@ export class ArtNet {
     socketEvents.on("error", (e) => this.emitError(e));
   }
 
-  public get events(): EventEmitter<ArtNetEvents> {
+  public get events(): EventEmitter<IArtNetEvents> {
     return this.eventEmitter;
   }
 
@@ -170,15 +182,30 @@ export class ArtNet {
    * See https://art-net.org.uk/downloads/art-net.pdf, ArtPoll and ArtPollReply
    */
   private async onPoll(poll: IPoll, sender?: string): Promise<void> {
-    const universes = this.dmx.universes;
-    if (!sender || !isPollTarget(poll, universes)) return;
+    if (!sender || !isPollTarget(poll, this.dmx.universes)) return;
 
+    // Art-Net recommends a random delay of up to 1s, so that the replies of a large network are not bunched.
+    // The reply is not awaited, so that the "message" event of the poll is not delayed.
+    const delay = Math.random() * this.pollReplyDelay;
+    if (delay === 0) {
+      await this.sendPollReplies(sender);
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      this.pendingPollReplies.delete(timer);
+      this.sendPollReplies(sender).catch((e) => this.emitError(e));
+    }, delay);
+    this.pendingPollReplies.add(timer);
+  }
+
+  private async sendPollReplies(sender: string): Promise<void> {
     const replies = buildPollRepliesFor(
       {
         shortNodeName: this.shortNodeName,
         nodeName: this.nodeName,
         deviceStyle: this.deviceStyle,
-        universes,
+        universes: this.dmx.universes,
       },
       sender,
       this.iface,
@@ -271,9 +298,12 @@ export class ArtNet {
   }
 
   /**
-   * Stops the refresh and forgets all the values
+   * Stops the refresh, cancels the pending poll replies and forgets all the values
    */
   public clear(): void {
     this.dmx.clear();
+
+    this.pendingPollReplies.forEach((timer) => clearTimeout(timer));
+    this.pendingPollReplies.clear();
   }
 }

@@ -1,6 +1,6 @@
-import { MalformedPacketError } from "./errors.js";
-import { RDM_VERSION, UID_LENGTH, type Uid } from "./rdm-definitions.js";
 import { mergeInt16, splitInt16 } from "../utils/int16.js";
+import { MalformedPacketError } from "./errors.js";
+import { RDM_VERSION, UID_LENGTH, type IUid } from "./rdm-definitions.js";
 
 /**
  * See https://art-net.org.uk/downloads/art-net.pdf, ArtTodData
@@ -42,7 +42,7 @@ export interface ITodData {
   /**
    * The UIDs of this packet, 200 maximum
    */
-  uids: Uid[];
+  uids: IUid[];
 }
 
 export enum TOD_DATA_COMMAND {
@@ -97,10 +97,10 @@ export function getRequiredLength(packet: number[]): number {
 
 export function parseContent(packet: number[]): ITodData {
   const count = packet[27] ?? 0;
-  const uids: Uid[] = [];
+  const uids: IUid[] = [];
   for (let i = 0; i < count; i++) {
     const start = UIDS_OFFSET + i * UID_LENGTH;
-    uids.push(packet.slice(start, start + UID_LENGTH) as Uid);
+    uids.push(packet.slice(start, start + UID_LENGTH) as IUid);
   }
 
   return {
