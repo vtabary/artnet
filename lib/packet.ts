@@ -16,8 +16,13 @@ import * as notImplementedFunctions from "./packets/not-implemented.js";
 import * as nzsFunctions from "./packets/nzs.js";
 import * as pollReplyFunctions from "./packets/poll-reply.js";
 import * as pollFunctions from "./packets/poll.js";
+import * as rdmSubFunctions from "./packets/rdm-sub.js";
+import * as rdmFunctions from "./packets/rdm.js";
 import * as syncFunctions from "./packets/sync.js";
 import * as timeCodeFunctions from "./packets/time-code.js";
+import * as todControlFunctions from "./packets/tod-control.js";
+import * as todDataFunctions from "./packets/tod-data.js";
+import * as todRequestFunctions from "./packets/tod-request.js";
 import * as triggerFunctions from "./packets/trigger.js";
 import { mergeInt16, splitInt16 } from "./utils/int16.js";
 
@@ -46,11 +51,11 @@ const FUNCTIONS = {
 
   [OP_CODES.FIRMWARE_MASTER]: notImplementedFunctions,
   [OP_CODES.FIRMWARE_REPLY]: notImplementedFunctions,
-  [OP_CODES.TOD_REQUEST]: notImplementedFunctions,
-  [OP_CODES.TOD_DATA]: notImplementedFunctions,
-  [OP_CODES.TOD_CONTROL]: notImplementedFunctions,
-  [OP_CODES.RDM]: notImplementedFunctions,
-  [OP_CODES.RDM_SUB]: notImplementedFunctions,
+  [OP_CODES.TOD_REQUEST]: todRequestFunctions,
+  [OP_CODES.TOD_DATA]: todDataFunctions,
+  [OP_CODES.TOD_CONTROL]: todControlFunctions,
+  [OP_CODES.RDM]: rdmFunctions,
+  [OP_CODES.RDM_SUB]: rdmSubFunctions,
   [OP_CODES.VIDEO_SETUP]: notImplementedFunctions,
   [OP_CODES.VIDEO_PALETTE]: notImplementedFunctions,
   [OP_CODES.VIDEO_DATA]: notImplementedFunctions,
@@ -101,7 +106,23 @@ const MIN_LENGTHS: Partial<Record<OP_CODES, number>> = {
   [OP_CODES.SYNC]: 14,
   [OP_CODES.NZS]: 18,
   [OP_CODES.INPUT]: 20,
+  [OP_CODES.TOD_REQUEST]: 24,
+  [OP_CODES.TOD_DATA]: 28,
+  [OP_CODES.TOD_CONTROL]: 24,
+  [OP_CODES.RDM]: 24,
+  [OP_CODES.RDM_SUB]: 32,
 };
+
+/**
+ * For the packets whose length depends on a count field: the length required by this count.
+ * Throws a MalformedPacketError when the count is not valid.
+ */
+const REQUIRED_LENGTHS: Partial<Record<OP_CODES, (data: number[]) => number>> =
+  {
+    [OP_CODES.TOD_REQUEST]: todRequestFunctions.getRequiredLength,
+    [OP_CODES.TOD_DATA]: todDataFunctions.getRequiredLength,
+    [OP_CODES.RDM_SUB]: rdmSubFunctions.getRequiredLength,
+  };
 
 /**
  * For the packets with a variable data length: position of the length (big endian, 2 bytes), followed by the data
@@ -144,6 +165,13 @@ function checkPacket(data: number[], opCode: OP_CODES): void {
         `Packet 0x${opCode.toString(16)} declares ${length} bytes of data, ${Math.min(available, MAX_DATA_LENGTH)} available at most`,
       );
     }
+  }
+
+  const requiredLength = REQUIRED_LENGTHS[opCode]?.(data);
+  if (requiredLength !== undefined && data.length < requiredLength) {
+    throw new MalformedPacketError(
+      `Packet 0x${opCode.toString(16)} too short for its content: ${data.length} bytes, ${requiredLength} expected`,
+    );
   }
 }
 
@@ -189,6 +217,7 @@ export function parsePacket<T extends IArtNetContent>(
 
   return {
     type: opCode,
-    ...(FUNCTIONS[opCode]?.parseContent(padded) as T),
+    // The real length is given for the content without length field (e.g. the RDM packet of ArtRdm)
+    ...(FUNCTIONS[opCode]?.parseContent(padded, data.length) as T),
   };
 }

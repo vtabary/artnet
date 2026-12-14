@@ -10,7 +10,7 @@ import { HEADER, MESSAGES, POLL_REPLY } from "./test-utils/packet-fixtures.js";
 describe("packet validation", () => {
   describe("parsePacket()", () => {
     it("should throw for not implemented packets", () => {
-      expect(() => parsePacket([...HEADER, 0x00, 0x83, 0, 14])).toThrow(
+      expect(() => parsePacket([...HEADER, 0x00, 0x90, 0, 14])).toThrow(
         NotImplementedPacketError,
       );
     });

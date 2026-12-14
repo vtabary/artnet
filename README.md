@@ -250,11 +250,25 @@ Every supported packet is covered by build/parse tests, but only `POLL`, `POLL_R
 
 The `TIME_CODE` packet is currently not usable: its `type` field conflicts with the message type.
 
+The RDM packets (`TOD_REQUEST`, `TOD_DATA`, `TOD_CONTROL`, `RDM` and `RDM_SUB`) are built and read as defined by the Art-Net 4 specification, but the library does not act as an RDM controller nor as an RDM gateway: it does not reply to them, nor discover the devices. The content of the RDM messages carried by `RDM` (`rdmPacket`, without the DMX start code) is not decoded.
+
+```typescript
+import { ArtNetSocket, OP_CODES } from "@vtabary/artnet";
+
+// Ask the Table of RDM Devices of the universe 0x0012
+await socket.send({ type: OP_CODES.TOD_REQUEST, net: 0x00, addresses: [0x12] });
+
+socket.events.on("message", (message) => {
+  if (message.type === OP_CODES.TOD_DATA) {
+    console.log(message.uids);
+  }
+});
+```
+
 # Not supported
 
 - Firmware and UBEA upgrades messages
-- RDM support
-- Extended message types like `MEDIA*`, `DIRECTORY*`, `FILE*`, `TOD*`, `VIDEO*` and `TIME_SYNC`
+- Extended message types like `MEDIA*`, `DIRECTORY*`, `FILE*`, `VIDEO*` and `TIME_SYNC`
 
 # Further Reading
 

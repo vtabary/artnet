@@ -11,7 +11,12 @@ import type { INZS, IVLC } from "./packets/nzs.js";
 import type { IPollReply } from "./packets/poll-reply.js";
 import type { IPoll } from "./packets/poll.js";
 import type { ISync } from "./packets/sync.js";
+import type { IRdmSub } from "./packets/rdm-sub.js";
+import type { IRdm } from "./packets/rdm.js";
 import type { ITimeCode } from "./packets/time-code.js";
+import type { ITodControl } from "./packets/tod-control.js";
+import type { ITodData } from "./packets/tod-data.js";
+import type { ITodRequest } from "./packets/tod-request.js";
 import type { ITrigger } from "./packets/trigger.js";
 
 export enum DEVICE_STYLE {
@@ -82,7 +87,12 @@ export type IArtNetMessage =
   | (IPoll & { type: OP_CODES.POLL })
   | (ISync & { type: OP_CODES.SYNC })
   | (ITimeCode & { type: OP_CODES.TIME_CODE })
-  | (ITrigger & { type: OP_CODES.TRIGGER });
+  | (ITrigger & { type: OP_CODES.TRIGGER })
+  | (ITodRequest & { type: OP_CODES.TOD_REQUEST })
+  | (ITodData & { type: OP_CODES.TOD_DATA })
+  | (ITodControl & { type: OP_CODES.TOD_CONTROL })
+  | (IRdm & { type: OP_CODES.RDM })
+  | (IRdmSub & { type: OP_CODES.RDM_SUB });
 export type IArtNetContent =
   | IAddress
   | ICommand
@@ -99,4 +109,9 @@ export type IArtNetContent =
   | IPoll
   | ISync
   | ITimeCode
-  | ITrigger;
+  | ITrigger
+  | ITodRequest
+  | ITodData
+  | ITodControl
+  | IRdm
+  | IRdmSub;

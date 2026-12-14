@@ -153,9 +153,9 @@ describe("ArtNetSocket", () => {
       socket.events.on("message", onMessage);
       const handler = await listen(socket);
 
-      // OpTodData
+      // OpMedia
       const packet = Buffer.from([
-        65, 114, 116, 45, 78, 101, 116, 0, 0x00, 0x81,
+        65, 114, 116, 45, 78, 101, 116, 0, 0x00, 0x90,
       ]);
 
       expect(() => handler(packet, RINFO)).not.toThrow();
@@ -168,9 +168,9 @@ describe("ArtNetSocket", () => {
       socket.events.on("error", onError);
       const handler = await listen(socket);
 
-      // OpTodData
+      // OpMedia
       handler(
-        Buffer.from([65, 114, 116, 45, 78, 101, 116, 0, 0x00, 0x81]),
+        Buffer.from([65, 114, 116, 45, 78, 101, 116, 0, 0x00, 0x90]),
         RINFO,
       );
 
