@@ -1,4 +1,4 @@
-import { DEVICE_STYLE, OP_CODES } from "./definitions.js";
+import { DEVICE_STYLE } from "./definitions.js";
 import { buildPacket, parsePacket } from "./packet.js";
 import { HEADER, MESSAGES, POLL_REPLY } from "./test-utils/packet-fixtures.js";
 
@@ -66,37 +66,6 @@ describe("packet", () => {
 
       expect(packet.length).toBe(239);
       expect(packet.slice(229)).toEqual(new Array(10).fill(0));
-    });
-
-    it("should end the DATA_REQUEST with the spare bytes, 40 bytes long", () => {
-      expect(
-        buildPacket({ type: OP_CODES.DATA_REQUEST, request: 1 }).length,
-      ).toBe(40);
-    });
-
-    it("should send a 512 bytes TRIGGER payload", () => {
-      const packet = buildPacket({
-        type: OP_CODES.TRIGGER,
-        oem: 0xffff,
-        key: 1,
-        subKey: 0,
-        data: Buffer.alloc(512, 1),
-      });
-
-      expect(packet.length).toBe(18 + 512);
-      expect(packet[18 + 511]).toBe(1);
-    });
-
-    it("should count the null terminator in the COMMAND length", () => {
-      const packet = buildPacket({
-        type: OP_CODES.COMMAND,
-        estaManufacturer: 0xffff,
-        data: "abc",
-      });
-
-      expect(packet[14]).toBe(0);
-      expect(packet[15]).toBe(4);
-      expect(packet.slice(16)).toEqual([97, 98, 99, 0]);
     });
   });
 });

@@ -1,4 +1,5 @@
 import { mergeInt16, splitInt16 } from "../utils/int16.js";
+import { readString } from "../utils/string.js";
 import type { DATA_REQUEST } from "./definitions.js";
 
 export interface IDataReply {
@@ -20,7 +21,8 @@ export function buildContent(data: IDataReply): number[] {
   const estaManufacturer = splitInt16(data.estaManufacturer ?? 0);
   const oem = splitInt16(data.oem ?? 0);
   const request = splitInt16(data.request ?? 0);
-  const payload = Buffer.from(data.payload).subarray(0, 512);
+  // Null terminated payload, 512 bytes maximum including the null character
+  const payload = [...Buffer.from(data.payload).subarray(0, 511), 0];
   const payloadLength = splitInt16(payload.length);
 
   return [
@@ -47,6 +49,6 @@ export function parseContent(packet: number[]): IDataReply {
     estaManufacturer: mergeInt16(packet[13] ?? 0, packet[12] ?? 0),
     oem: mergeInt16(packet[15] ?? 0, packet[14] ?? 0),
     request: mergeInt16(packet[17] ?? 0, packet[16] ?? 0),
-    payload: Buffer.from(packet.slice(20, 20 + payloadLength)).toString(),
+    payload: readString(packet.slice(20, 20 + payloadLength)),
   };
 }
