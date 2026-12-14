@@ -1,9 +1,9 @@
 /**
  * One value, or the values of consecutive channels. In an array, a `null` value keeps the matching channel unchanged.
  */
-export type DmxValues = number | (number | null)[];
+export type IDmxValues = number | (number | null)[];
 
-export interface SetOptions {
+export interface ISetOptions {
   /**
    * @default 0
    */
@@ -13,19 +13,19 @@ export interface SetOptions {
    * @default 0
    */
   channel?: number;
-  values: DmxValues;
+  values: IDmxValues;
 }
 
 /**
  * The forms accepted by `ArtNet.set()`
  */
-export type SetArguments =
-  | [options: SetOptions]
-  | [values: DmxValues]
-  | [channel: number, values: DmxValues]
-  | [universe: number, channel: number, values: DmxValues];
+export type ISetArguments =
+  | [options: ISetOptions]
+  | [values: IDmxValues]
+  | [channel: number, values: IDmxValues]
+  | [universe: number, channel: number, values: IDmxValues];
 
-export interface TriggerOptions {
+export interface ITriggerOptions {
   /**
    * uint16, the OEM code of the devices which must respond
    * @default 0xffff, all the devices
@@ -45,8 +45,8 @@ export interface TriggerOptions {
 /**
  * The forms accepted by `ArtNet.trigger()`
  */
-export type TriggerArguments =
-  | [options: TriggerOptions]
+export type ITriggerArguments =
+  | [options: ITriggerOptions]
   | [key: number]
   | [subKey: number, key: number]
   | [oem: number, subKey: number, key: number];
@@ -65,17 +65,17 @@ function isOptions<T extends object>(value: unknown): value is T {
  * @returns undefined without arguments (only possible from JavaScript)
  */
 export function parseSetArguments(
-  args: SetArguments | [],
+  args: ISetArguments | [],
 ):
   { universe: number; channel: number; values: (number | null)[] } | undefined {
-  let options: SetOptions;
+  let options: ISetOptions;
 
   if (args.length === 0) return undefined;
   if (args.length === 3) {
     options = { universe: args[0], channel: args[1], values: args[2] };
   } else if (args.length === 2) {
     options = { channel: args[0], values: args[1] };
-  } else if (isOptions<SetOptions>(args[0])) {
+  } else if (isOptions<ISetOptions>(args[0])) {
     options = args[0];
   } else {
     options = { values: args[0] };
@@ -93,16 +93,16 @@ export function parseSetArguments(
  * @returns undefined without arguments (only possible from JavaScript)
  */
 export function parseTriggerArguments(
-  args: TriggerArguments | [],
-): Required<TriggerOptions> | undefined {
-  let options: TriggerOptions;
+  args: ITriggerArguments | [],
+): Required<ITriggerOptions> | undefined {
+  let options: ITriggerOptions;
 
   if (args.length === 0) return undefined;
   if (args.length === 3) {
     options = { oem: args[0], subKey: args[1], key: args[2] };
   } else if (args.length === 2) {
     options = { subKey: args[0], key: args[1] };
-  } else if (isOptions<TriggerOptions>(args[0])) {
+  } else if (isOptions<ITriggerOptions>(args[0])) {
     options = args[0];
   } else {
     options = { key: args[0] };

@@ -2,8 +2,8 @@ import EventEmitter from "node:events";
 import {
   parseSetArguments,
   parseTriggerArguments,
-  type SetArguments,
-  type TriggerArguments,
+  type ISetArguments,
+  type ITriggerArguments,
 } from "./artnet-arguments.js";
 import { ArtNetSocket } from "./artnet-socket.js";
 import { DEVICE_STYLE, OP_CODES, type IArtNetMessage } from "./definitions.js";
@@ -237,7 +237,7 @@ export class ArtNet {
    * In an array, a `null` value keeps the matching channel unchanged.
    * Resolves to `false` when called without any argument, `true` otherwise.
    */
-  public async set(...args: SetArguments): Promise<boolean> {
+  public async set(...args: ISetArguments): Promise<boolean> {
     const parsed = parseSetArguments(args);
     if (!parsed) return false;
 
@@ -262,7 +262,7 @@ export class ArtNet {
    * Triggers are NEVER throttled, as they are time sensitive. They are always sent immediately upon processing.
    * Resolves to `false` when called without any argument, `true` otherwise.
    */
-  public async trigger(...args: TriggerArguments): Promise<boolean> {
+  public async trigger(...args: ITriggerArguments): Promise<boolean> {
     const parsed = parseTriggerArguments(args);
     if (!parsed) return false;
 

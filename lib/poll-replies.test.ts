@@ -8,7 +8,7 @@ import {
   isPollTarget,
   getNetworkInterfaces,
   groupUniverses,
-  type NetworkInterface,
+  type INetworkInterface,
 } from "./poll-replies.js";
 
 const NODE = {
@@ -18,13 +18,13 @@ const NODE = {
   universes: [],
 };
 
-const IFACE: NetworkInterface = {
+const IFACE: INetworkInterface = {
   ip: [10, 0, 0, 1],
   netmask: [255, 0, 0, 0],
   mac: [0xa4, 0x0b, 0x0c, 0x0d, 0x0e, 0xff],
 };
 
-const IFACE_2: NetworkInterface = {
+const IFACE_2: INetworkInterface = {
   ip: [192, 168, 1, 10],
   netmask: [255, 255, 255, 0],
   mac: [1, 2, 3, 4, 5, 6],

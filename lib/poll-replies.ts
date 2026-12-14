@@ -7,13 +7,13 @@ type IPv4 = [number, number, number, number];
 
 export type IPollReplyMessage = IPollReply & { type: OP_CODES.POLL_REPLY };
 
-export interface NetworkInterface {
+export interface INetworkInterface {
   ip: IPv4;
   netmask: IPv4;
   mac: [number, number, number, number, number, number];
 }
 
-export interface NodeDescription {
+export interface INodeDescription {
   shortNodeName: string;
   nodeName: string;
   deviceStyle: DEVICE_STYLE;
@@ -52,8 +52,8 @@ function parseIPv4(address: string): IPv4 {
 /**
  * The external IPv4 interfaces of the machine, or only the one matching the given IP address
  */
-export function getNetworkInterfaces(iface?: string): NetworkInterface[] {
-  const result: NetworkInterface[] = [];
+export function getNetworkInterfaces(iface?: string): INetworkInterface[] {
+  const result: INetworkInterface[] = [];
 
   for (const addresses of Object.values(os.networkInterfaces())) {
     for (const address of addresses ?? []) {
@@ -66,7 +66,7 @@ export function getNetworkInterfaces(iface?: string): NetworkInterface[] {
         // MAC address bytes are written in hexadecimal
         mac: address.mac
           .split(":")
-          .map((b) => parseInt(b, 16)) as NetworkInterface["mac"],
+          .map((b) => parseInt(b, 16)) as INetworkInterface["mac"],
       });
     }
   }
@@ -110,8 +110,8 @@ function ports(
  * See https://art-net.org.uk/downloads/art-net.pdf, ArtPollReply
  */
 export function buildPollReplies(
-  iface: NetworkInterface,
-  node: NodeDescription,
+  iface: INetworkInterface,
+  node: INodeDescription,
 ): IPollReplyMessage[] {
   const groups = groupUniverses(node.universes);
   if (groups.length === 0) groups.push([]);
@@ -183,9 +183,9 @@ export function formatNodeReport(counter: number): string {
  * When none matches (e.g. a routed sender), the first interface is used, so that the node is announced only once.
  */
 export function findReceivingInterface(
-  interfaces: NetworkInterface[],
+  interfaces: INetworkInterface[],
   sender: string,
-): NetworkInterface | undefined {
+): INetworkInterface | undefined {
   const senderIp = parseIPv4(sender);
 
   return (
@@ -202,7 +202,7 @@ export function findReceivingInterface(
  * ArtPollReply must not be broadcast (Art-Net 4): they are sent to the sender of the poll only.
  */
 export function buildPollRepliesFor(
-  node: NodeDescription,
+  node: INodeDescription,
   sender: string,
   iface?: string,
 ): IPollReplyMessage[] {

@@ -1,6 +1,6 @@
 import dgram from "node:dgram";
 
-export type MockSocket = {
+export type IMockSocket = {
   bind: jest.Mock;
   setBroadcast: jest.Mock;
   on: jest.Mock;
@@ -16,8 +16,8 @@ export type MockSocket = {
  * The test file must call `jest.mock("node:dgram")`.
  * @returns a getter on the mock of the current test
  */
-export function useMockSocket(): () => MockSocket {
-  let mockSocket: MockSocket;
+export function useMockSocket(): () => IMockSocket {
+  let mockSocket: IMockSocket;
 
   beforeEach(() => {
     mockSocket = {

@@ -78,14 +78,14 @@ export class ArtNetSocket {
     const socket = dgram.createSocket({ type: "udp4", reuseAddr: true });
 
     return new Promise((resolve, reject) => {
-      const onBindError = (e: Error) => {
+      const onBindError = (e: Error): void => {
         socket.close();
         reject(e);
       };
       socket.once("error", onBindError);
 
       // iface defined : bind on this IP ; otherwise all the interfaces
-      const onListening = () => {
+      const onListening = (): void => {
         // The errors happening after the binding are forwarded to the "error" event
         socket.off("error", onBindError);
         socket.on("error", (e) => this.emitError(e));

@@ -1,12 +1,12 @@
 import dgram from "node:dgram";
 import { ArtNet } from "./artnet.js";
-import { useMockSocket, type MockSocket } from "./test-utils/mock-socket.js";
+import { useMockSocket, type IMockSocket } from "./test-utils/mock-socket.js";
 
 jest.mock("node:dgram");
 
 describe("ArtNet set()", () => {
   const getMockSocket = useMockSocket();
-  let mockSocket: MockSocket;
+  let mockSocket: IMockSocket;
   beforeEach(() => {
     mockSocket = getMockSocket();
   });

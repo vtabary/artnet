@@ -7,7 +7,7 @@ const CHANNELS = 512;
  */
 const THROTTLE_DELAY = 25;
 
-export interface DmxSenderOptions {
+export interface IDmxSenderOptions {
   /**
    * Millisecond interval for sending unchanged data
    */
@@ -26,7 +26,7 @@ export interface DmxSenderOptions {
   onError: (error: unknown) => void;
 }
 
-interface UniverseState {
+interface IUniverseState {
   /**
    * The 512 channel values
    */
@@ -51,9 +51,9 @@ interface UniverseState {
  * Keeps the DMX values of each universe and sends them: throttled to ~40Hz and refreshed periodically
  */
 export class DmxSender {
-  private readonly universeStates = new Map<number, UniverseState>();
+  private readonly universeStates = new Map<number, IUniverseState>();
 
-  constructor(private readonly options: DmxSenderOptions) {}
+  constructor(private readonly options: IDmxSenderOptions) {}
 
   /**
    * The universes which received values
@@ -99,7 +99,7 @@ export class DmxSender {
     this.universeStates.clear();
   }
 
-  private getState(universe: number): UniverseState {
+  private getState(universe: number): IUniverseState {
     let state = this.universeStates.get(universe);
     if (!state) {
       state = {
@@ -121,7 +121,7 @@ export class DmxSender {
    */
   private async send(
     universe: number,
-    state: UniverseState,
+    state: IUniverseState,
     refresh = false,
   ): Promise<void> {
     state.refreshTimer ??= setInterval(() => {
@@ -157,7 +157,7 @@ export class DmxSender {
     });
   }
 
-  private throttle(universe: number, state: UniverseState): void {
+  private throttle(universe: number, state: IUniverseState): void {
     state.throttleTimer = setTimeout(() => {
       state.throttleTimer = null;
       if (state.delayed) {

@@ -3,18 +3,18 @@ import os from "node:os";
 import { ArtNetSocket } from "./artnet-socket.js";
 import { ArtNet } from "./artnet.js";
 import { OP_CODES } from "./definitions.js";
-import { useMockSocket, type MockSocket } from "./test-utils/mock-socket.js";
+import { useMockSocket, type IMockSocket } from "./test-utils/mock-socket.js";
 
 jest.mock("node:dgram");
 
 describe("ArtNet errors", () => {
   const getMockSocket = useMockSocket();
-  let mockSocket: MockSocket;
+  let mockSocket: IMockSocket;
   beforeEach(() => {
     mockSocket = getMockSocket();
   });
 
-  function mockSocketEvents() {
+  function mockSocketEvents(): EventEmitter {
     const mockEvents = new EventEmitter();
     jest
       .spyOn(ArtNetSocket.prototype, "events", "get")

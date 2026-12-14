@@ -1,7 +1,7 @@
 export type {
-  DmxValues,
-  SetOptions,
-  TriggerOptions,
+  IDmxValues,
+  ISetOptions,
+  ITriggerOptions,
 } from "./artnet-arguments.js";
 export { ArtNetSocket } from "./artnet-socket.js";
 export type { IArtNetSocketEvents } from "./artnet-socket.js";

@@ -3,13 +3,13 @@ import os from "node:os";
 import { ArtNetSocket } from "./artnet-socket.js";
 import { ArtNet, type IArtNetOptions } from "./artnet.js";
 import { OP_CODES } from "./definitions.js";
-import { useMockSocket, type MockSocket } from "./test-utils/mock-socket.js";
+import { useMockSocket, type IMockSocket } from "./test-utils/mock-socket.js";
 
 jest.mock("node:dgram");
 
 describe("ArtNet protocol", () => {
   const getMockSocket = useMockSocket();
-  let mockSocket: MockSocket;
+  let mockSocket: IMockSocket;
   beforeEach(() => {
     mockSocket = getMockSocket();
   });
@@ -123,7 +123,7 @@ describe("ArtNet protocol", () => {
     /**
      * The poll replies sent, once their random delay (1s at most) is over
      */
-    async function replies() {
+    async function replies(): Promise<ReturnType<typeof sent>> {
       await jest.advanceTimersByTimeAsync(1000);
       return sent().filter(({ buffer }) => buffer[9] === 0x21);
     }
