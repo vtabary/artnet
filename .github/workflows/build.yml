@@ -1,75 +1,62 @@
-# This workflow will run tests using node and then publish a package to GitHub Packages when a release is created
-# For more information see: https://docs.github.com/en/actions/publishing-packages/publishing-nodejs-packages
+# Checks every push on master and every pull request: types, formatting, tests, package content and commit messages.
+# The publication is done by the release.yml workflow.
 
-name: Node.js Package
+name: CI
 
 on:
-  release:
-    types: [created]
+  push:
+    branches: [master]
+  pull_request:
 
 permissions:
   contents: read
 
 jobs:
-  build:
+  test:
     runs-on: ubuntu-latest
     strategy:
       matrix:
         node: [22, 24]
-    name: Runs on Node ${{ matrix.node }}
+    name: Test on Node ${{ matrix.node }}
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
         with:
           node-version: ${{ matrix.node }}
+          cache: npm
       - run: npm ci
+      - run: npm run typecheck
+      - run: npm run format:check
       - run: npm test
+      # Builds the package (prepack) and lists its content
+      - run: npm pack --dry-run
 
-  publish-gpr:
-    needs: build
+  commitlint:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      packages: write
+    name: Check the commit messages
     steps:
       - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v6
         with:
           node-version: 24
-          registry-url: https://npm.pkg.github.com/
+          cache: npm
       - run: npm ci
-      - run: npm run build
-      - name: Publish to GitHub Packages
-        run: |
-          if [ "${{ github.event.release.prerelease }}" == "true" ]; then
-            npm publish --tag next
-          else
-            npm publish
-          fi
+      - name: Check the commits of the pull request
+        if: github.event_name == 'pull_request'
         env:
-          NODE_AUTH_TOKEN: ${{secrets.GITHUB_TOKEN}}
-
-  publish-npm:
-    needs: build
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write # Required for OIDC
-      packages: write
-    steps:
-      - uses: actions/checkout@v6
-      - uses: actions/setup-node@v6
-        with:
-          node-version: 24
-          registry-url: https://registry.npmjs.org/
-      - run: npm ci
-      - run: npm run build
-      - name: Publish to NPM Registry
-        run: |
-          if [ "${{ github.event.release.prerelease }}" == "true" ]; then
-            npm publish --tag next
-          else
-            npm publish
-          fi
+          FROM: ${{ github.event.pull_request.base.sha }}
+          TO: ${{ github.event.pull_request.head.sha }}
+        run: npx commitlint --from "$FROM" --to "$TO" --verbose
+      - name: Check the pushed commits
+        if: github.event_name == 'push'
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          FROM: ${{ github.event.before }}
+          TO: ${{ github.event.after }}
+        run: |
+          if [ "$FROM" = "0000000000000000000000000000000000000000" ]; then
+            npx commitlint --last --verbose
+          else
+            npx commitlint --from "$FROM" --to "$TO" --verbose
+          fi
