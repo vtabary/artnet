@@ -1,6 +1,7 @@
 import dgram from "node:dgram";
 import { ArtNetSocket } from "./artnet-socket.js";
 import { OP_CODES } from "./definitions.js";
+import * as packetModule from "./packet.js";
 import { buildPacket } from "./packet.js";
 
 jest.mock("node:dgram");
@@ -13,6 +14,7 @@ describe("ArtNetSocket", () => {
     setBroadcast: jest.Mock;
     on: jest.Mock;
     once: jest.Mock;
+    off: jest.Mock;
     send: jest.Mock;
     close: jest.Mock;
   };
@@ -26,6 +28,7 @@ describe("ArtNetSocket", () => {
       setBroadcast: jest.fn(),
       on: jest.fn(),
       once: jest.fn(),
+      off: jest.fn(),
       send: jest.fn((msg, offset, length, port, address, cb) => {
         if (cb) cb(null, length);
       }),
@@ -35,6 +38,7 @@ describe("ArtNetSocket", () => {
   });
 
   afterEach(() => {
+    jest.restoreAllMocks();
     jest.clearAllMocks();
   });
 
@@ -138,6 +142,83 @@ describe("ArtNetSocket", () => {
 
       expect(() => handler(packet, RINFO)).not.toThrow();
       expect(onMessage).not.toHaveBeenCalled();
+    });
+
+    it("should not emit an error for the not implemented packets", async () => {
+      const socket = new ArtNetSocket({ host: "255.255.255.255" });
+      const onError = jest.fn();
+      socket.events.on("error", onError);
+      const handler = await listen(socket);
+
+      // OpTodData
+      handler(
+        Buffer.from([65, 114, 116, 45, 78, 101, 116, 0, 0x00, 0x81]),
+        RINFO,
+      );
+
+      expect(onError).not.toHaveBeenCalled();
+    });
+
+    it("should emit an error for a packet which can't be read", async () => {
+      const error = new Error("malformed");
+      jest.spyOn(packetModule, "parsePacket").mockImplementationOnce(() => {
+        throw error;
+      });
+      const socket = new ArtNetSocket({ host: "255.255.255.255" });
+      const onError = jest.fn();
+      const onMessage = jest.fn();
+      socket.events.on("error", onError);
+      socket.events.on("message", onMessage);
+      const handler = await listen(socket);
+
+      handler(Buffer.from(buildPacket({ type: OP_CODES.SYNC })), RINFO);
+
+      expect(onError).toHaveBeenCalledWith(error);
+      expect(onMessage).not.toHaveBeenCalled();
+    });
+
+    it("should not throw for a packet which can't be read without error listener", async () => {
+      jest.spyOn(packetModule, "parsePacket").mockImplementationOnce(() => {
+        throw new Error("malformed");
+      });
+      const socket = new ArtNetSocket({ host: "255.255.255.255" });
+      const handler = await listen(socket);
+
+      expect(() =>
+        handler(Buffer.from(buildPacket({ type: OP_CODES.SYNC })), RINFO),
+      ).not.toThrow();
+    });
+
+    it("should forward the socket errors happening after the binding", async () => {
+      const socket = new ArtNetSocket({ host: "255.255.255.255" });
+      const onError = jest.fn();
+      socket.events.on("error", onError);
+      await listen(socket);
+
+      const call = mockSocket.on.mock.calls.find(
+        ([event]) => event === "error",
+      );
+      const error = new Error("EACCES");
+      call[1](error);
+
+      expect(onError).toHaveBeenCalledWith(error);
+      // The binding error handler is removed, so the socket is not closed
+      expect(mockSocket.off).toHaveBeenCalledWith(
+        "error",
+        expect.any(Function),
+      );
+      expect(mockSocket.close).not.toHaveBeenCalled();
+    });
+
+    it("should not throw for a socket error without error listener", async () => {
+      const socket = new ArtNetSocket({ host: "255.255.255.255" });
+      await listen(socket);
+
+      const call = mockSocket.on.mock.calls.find(
+        ([event]) => event === "error",
+      );
+
+      expect(() => call[1](new Error("EACCES"))).not.toThrow();
     });
 
     it("should ignore the messages from an other host in unicast", async () => {

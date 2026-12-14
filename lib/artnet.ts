@@ -88,6 +88,7 @@ export class ArtNet {
   private readonly eventEmitter = new EventEmitter<{
     dmx: [message: IArtNetMessage];
     message: [message: IArtNetMessage, packet: number[]];
+    error: [error: Error];
   }>();
 
   private readonly socket: ArtNetSocket;
@@ -150,20 +151,33 @@ export class ArtNet {
       options.deviceStyle ?? options.DEVICE_STYLE ?? DEVICE_STYLE.NODE;
 
     // Registered once, so that opening the connection again does not duplicate the events
-    this.socket.events.on(
-      "message",
-      (message: IArtNetMessage, packet: number[]) => {
-        // A failing poll reply must not end as an unhandled rejection
-        this.onMessage(message, packet).catch(() => undefined);
-      },
-    );
+    const socketEvents = this.socket.events;
+    socketEvents.on("message", (message: IArtNetMessage, packet: number[]) => {
+      // A failing poll reply must not end as an unhandled rejection
+      this.onMessage(message, packet).catch((e) => this.emitError(e));
+    });
+    socketEvents.on("error", (e) => this.emitError(e));
   }
 
+  /**
+   * The "error" event receives the errors which can't be returned to the caller:
+   * socket errors, unreadable packets, failing poll replies and failing background sends (refresh, throttling).
+   * It is only emitted when a listener is registered, so that an unhandled "error" event does not crash the process.
+   */
   public get events(): EventEmitter<{
     dmx: [message: IDmx];
     message: [message: IArtNetMessage, packet: number[]];
+    error: [error: Error];
   }> {
     return this.eventEmitter;
+  }
+
+  private emitError(error: unknown): void {
+    if (this.eventEmitter.listenerCount("error") === 0) return;
+    this.eventEmitter.emit(
+      "error",
+      error instanceof Error ? error : new Error(String(error)),
+    );
   }
 
   public async open(): Promise<void> {
@@ -421,7 +435,7 @@ export class ArtNet {
 
   private startRefresh(universe: number): void {
     this.interval[universe] = setInterval(() => {
-      void this.send(universe, true);
+      this.send(universe, true).catch((e) => this.emitError(e));
     }, this.refresh);
   }
 
@@ -476,7 +490,7 @@ export class ArtNet {
       this.sendThrottle[universe] = null;
       if (this.sendDelayed[universe]) {
         this.sendDelayed[universe] = false;
-        void this.send(universe);
+        this.send(universe).catch((e) => this.emitError(e));
       }
     }, 25);
   }

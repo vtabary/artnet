@@ -2,6 +2,21 @@ import dgram from "node:dgram";
 import { EventEmitter } from "node:events";
 import type { IArtNetMessage } from "./definitions.js";
 import { buildPacket, parsePacket } from "./packet.js";
+import { NotImplementedPacketError } from "./packets/not-implemented.js";
+
+export type ArtNetSocketEvents = {
+  message: [
+    IArtNetMessage,
+    number[],
+    { address: string; family: string; port: number; size: number },
+  ];
+  /**
+   * Emitted on a socket error after it was opened, or on a received packet which can't be read.
+   * Only emitted when a listener is registered, so that an unhandled "error" event does not crash the process.
+   */
+  error: [Error];
+};
+
 export class ArtNetSocket {
   private socketListener: dgram.Socket | null = null;
   private socketSender: Promise<dgram.Socket> | null = null;
@@ -19,13 +34,7 @@ export class ArtNetSocket {
   /**
    * Events managers
    */
-  private readonly _events = new EventEmitter<{
-    message: [
-      IArtNetMessage,
-      number[],
-      { address: string; family: string; port: number; size: number },
-    ];
-  }>();
+  private readonly _events = new EventEmitter<ArtNetSocketEvents>();
 
   constructor(options: {
     /**
@@ -51,27 +60,33 @@ export class ArtNetSocket {
     this.port = options.port ?? 6454;
   }
 
-  public get events(): EventEmitter<{
-    message: [
-      IArtNetMessage,
-      number[],
-      { address: string; family: string; port: number; size: number },
-    ];
-  }> {
+  public get events(): EventEmitter<ArtNetSocketEvents> {
     return this._events;
+  }
+
+  private emitError(error: unknown): void {
+    if (this._events.listenerCount("error") === 0) return;
+    this._events.emit(
+      "error",
+      error instanceof Error ? error : new Error(String(error)),
+    );
   }
 
   private async bind(port: number, address?: string): Promise<dgram.Socket> {
     const socket = dgram.createSocket({ type: "udp4", reuseAddr: true });
 
     return new Promise((resolve, reject) => {
-      socket.once("error", (e) => {
+      const onBindError = (e: Error) => {
         socket.close();
         reject(e);
-      });
+      };
+      socket.once("error", onBindError);
 
       // iface defined : bind on this IP ; otherwise all the interfaces
       const onListening = () => {
+        // The errors happening after the binding are forwarded to the "error" event
+        socket.off("error", onBindError);
+        socket.on("error", (e) => this.emitError(e));
         socket.setBroadcast(true);
         resolve(socket);
       };
@@ -99,8 +114,12 @@ export class ArtNetSocket {
       let parsed: IArtNetMessage;
       try {
         parsed = parsePacket(Array.from(message));
-      } catch {
-        // Unsupported or malformed packet: ignore it instead of crashing the process
+      } catch (e) {
+        // Never throw in the socket handler, it would crash the process.
+        // Unsupported packets are expected on the network, only the malformed ones are reported.
+        if (!(e instanceof NotImplementedPacketError)) {
+          this.emitError(e);
+        }
         return;
       }
 

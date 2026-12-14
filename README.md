@@ -103,6 +103,18 @@ artnet.events.on("message", (message, packet) => {
 await artnet.open();
 ```
 
+#### Errors
+
+The errors of `set()`, `setFullUniverse()`, `trigger()` and `open()` are returned by their promise. The other errors can't be returned to a caller: socket errors once opened, packets that can't be read, failing poll replies, and failing sends in the background (the periodic refresh and the throttled sends). They are emitted on the `error` event:
+
+```typescript
+artnet.events.on("error", (error) => {
+  console.error(error);
+});
+```
+
+The `error` event is only emitted when a listener is registered: without one, these errors are ignored and the process does not crash.
+
 #### Options
 
 - `host`: the destination address (Default `"255.255.255.255"`)
@@ -192,7 +204,7 @@ await socket.send({
 await socket.close();
 ```
 
-When the host is not a broadcast address, the messages from the other hosts are ignored. The packets that are not supported (see below) are ignored too.
+When the host is not a broadcast address, the messages from the other hosts are ignored. The packets that are not supported (see below) are ignored too. The socket errors once listening, and the received packets that can't be read, are emitted on the `error` event, only when a listener is registered: `socket.events.on("error", (error) => { ... })`.
 
 # Warning
 
